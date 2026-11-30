@@ -141,7 +141,7 @@ describe('startMcpBridge', () => {
 
     await handlers['mcp://call'][0]({ payload: { callId: 'x1', tool: 'models_list', args: { word: 'yo' }, source: 'remote', client: { name: 'ChatGPT' } } });
     const res = mockInvoke.mock.calls.find((c) => c[0] === 'mcp_tool_result');
-    expect(res?.[1]).toEqual({ callId: 'x1', result: { content: [{ type: 'text', text: 'echo yo' }], structuredContent: { word: 'yo', user: 'u1' } } });
+    expect(res?.[1]).toEqual({ callId: 'x1', result: { content: [{ type: 'text', text: 'echo yo' }, { type: 'text', text: '{"word":"yo","user":"u1"}' }], structuredContent: { word: 'yo', user: 'u1' } } });
 
     // Kaputte Payloads werden ignoriert, nicht beantwortet
     mockInvoke.mockClear();

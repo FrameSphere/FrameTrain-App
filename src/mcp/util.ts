@@ -19,11 +19,18 @@ export class ToolFailure extends Error {}
 
 // ── Ergebnisse ──────────────────────────────────────────────────────────────
 
-/** Strukturierte Antwort: Arrays kommen unter `items`, weil MCP ein Objekt verlangt. */
+/**
+ * Strukturierte Antwort: Arrays kommen unter `items`, weil MCP ein Objekt verlangt.
+ *
+ * Die Daten stehen zusaetzlich als JSON in einem zweiten Textblock. Die MCP-
+ * Spezifikation empfiehlt das (structuredContent "SHOULD also return the
+ * serialized JSON in a TextContent block"), und Claude Desktop/claude.ai
+ * reichen bei Werkzeugen ohne outputSchema nur `content` ans Modell weiter –
+ * ohne den Block sah das Modell z. B. bei tests_results nur "1 stored test
+ * run(s)." statt der Kennzahlen. content[0] bleibt die Kurzfassung.
+ */
 export function ok(text: string, data?: unknown): CallToolResult {
-  const result: CallToolResult = { content: [{ type: 'text', text }] };
-  if (data !== undefined) result.structuredContent = toStructured(data);
-  return result;
+  return withData({ content: [{ type: 'text', text }] }, data);
 }
 
 /** Antwort mit Bildern nach dem Text (Text bleibt content[0]). */
@@ -32,8 +39,14 @@ export function withImages(result: CallToolResult, images: { data: string; mimeT
 }
 
 export function fail(text: string, data?: unknown): CallToolResult {
-  const result: CallToolResult = { content: [{ type: 'text', text }], isError: true };
-  if (data !== undefined) result.structuredContent = toStructured(data);
+  return withData({ content: [{ type: 'text', text }], isError: true }, data);
+}
+
+function withData(result: CallToolResult, data: unknown): CallToolResult {
+  if (data === undefined) return result;
+  const structured = toStructured(data);
+  result.structuredContent = structured;
+  result.content.push({ type: 'text', text: JSON.stringify(structured) });
   return result;
 }
 
