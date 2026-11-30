@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Loader2, CheckCircle, AlertCircle, Square, Maximize2, TrendingDown } from 'lucide-react';
+import { Loader2, CheckCircle, AlertCircle, Square, Maximize2, TrendingDown, Sparkles } from 'lucide-react';
 import { useTrainingContext } from '../contexts/TrainingContext';
 import { useLanguage } from '../contexts/LanguageContext';
 
@@ -115,6 +115,11 @@ export default function GlobalTrainingProgress({ onNavigateToTraining }: GlobalT
           {' · '}
           {formatTime(effectiveTraining.elapsed_time_seconds)}
         </p>
+        {trainingState.startedBy && (
+          <p className="text-[10.5px] text-indigo-300 flex items-center gap-1">
+            <Sparkles className="w-2.5 h-2.5" /> {t('globalTrainingProgress.startedBy').replace('{name}', trainingState.startedBy)}
+          </p>
+        )}
       </div>
 
       {/* Mini-Progressbar */}

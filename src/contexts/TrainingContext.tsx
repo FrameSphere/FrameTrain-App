@@ -1,5 +1,6 @@
 import { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react';
 import { listen } from '@tauri-apps/api/event';
+import { invoke } from '@tauri-apps/api/core';
 import { appendLossPoint } from '../components/lossStats';
 
 export interface LossPoint {
@@ -46,6 +47,65 @@ export interface TrainingState {
   modelName: string;
   datasetName: string;
   config: unknown | null;
+  /** Programm, das das Training ueber KI-Verbindungen gestartet hat (z. B. "Claude"); null = in der App gestartet. */
+  startedBy: string | null;
+}
+
+/** Window-Event vom MCP-Werkzeug training_start: wer hat welches Training gestartet. */
+export const AI_TRAINING_STARTED_EVENT = 'ft-ai-training-started';
+
+/** Antwort von get_current_training (Rust TrainingJob). */
+export interface BackendTrainingJob {
+  id: string;
+  status: TrainingJob['status'];
+  model_name?: string;
+  dataset_name?: string;
+  config?: unknown;
+  started_at?: string | null;
+  created_at?: string;
+  progress?: Partial<TrainingProgress>;
+  error?: string | null;
+}
+
+const EMPTY_PROGRESS: TrainingProgress = {
+  epoch: 0, total_epochs: 0, step: 0, total_steps: 0, train_loss: 0, val_loss: null, learning_rate: 0, progress_percent: 0,
+};
+
+/**
+ * Laufendes Training aus dem Backend in den App-Zustand uebernehmen. Bisher
+ * kannte die App nur Trainings vom eigenen Start-Knopf; ein Training aus Claude
+ * oder ChatGPT lief unsichtbar, weil alle Fortschrittsmeldungen verworfen wurden.
+ * Rueckgabe: neuer Zustand oder null, wenn nichts zu uebernehmen ist.
+ */
+export function adoptBackendJob(s: TrainingState, job: BackendTrainingJob | null, startedBy: string | null): TrainingState | null {
+  if (!job || (job.status !== 'running' && job.status !== 'pending')) return null;
+  if (job.id.startsWith('dev_')) return null;
+  if (s.currentJob?.id === job.id) {
+    return startedBy && !s.startedBy ? { ...s, startedBy } : null;
+  }
+  const started = Date.parse(job.started_at ?? job.created_at ?? '') || Date.now();
+  return {
+    ...s,
+    currentJob: {
+      id: job.id,
+      status: job.status,
+      progress: { ...EMPTY_PROGRESS, ...(job.progress ?? {}) } as TrainingProgress,
+      error: job.error ?? null,
+    },
+    lossPoints: [],
+    statusMessage: null,
+    sessionId: job.id,
+    dashStartedAt: started,
+    completedVersionId: null,
+    mode: 'standard',
+    modelName: job.model_name ?? '',
+    datasetName: job.dataset_name ?? '',
+    config: job.config ?? null,
+    startedBy,
+    // Nicht mitten in die Arbeit springen: Kapsel unten rechts, Klick oeffnet das Fenster
+    showDashboard: true,
+    isDashMinimized: true,
+  };
 }
 
 interface TrainingContextType {
@@ -89,6 +149,7 @@ const defaultState: TrainingState = {
   modelName: '',
   datasetName: '',
   config: null,
+  startedBy: null,
 };
 
 export function TrainingContextProvider({ children }: { children: ReactNode }) {
@@ -117,11 +178,38 @@ export function TrainingContextProvider({ children }: { children: ReactNode }) {
         .then((fn) => { if (disposed) safeUnlisten(fn); else unlisteners.push(fn); })
         .catch(() => { /* listen() itself failed — nothing to unlisten */ });
 
+    // Fremd gestartetes Training (KI-Verbindung) uebernehmen
+    const pendingStarter = new Map<string, string>();
+    let adopting = false;
+    const adopt = async (startedBy: string | null = null) => {
+      if (adopting || disposed) return;
+      adopting = true;
+      try {
+        const job = await invoke<BackendTrainingJob | null>('get_current_training').catch(() => null);
+        if (disposed || !job) return;
+        const by = startedBy ?? pendingStarter.get(job.id) ?? null;
+        setState((s) => adoptBackendJob(s, job, by) ?? s);
+      } finally {
+        adopting = false;
+      }
+    };
+    const knowsJob = (s: TrainingState, jobId?: string) => !!s.currentJob && (!jobId || s.currentJob.id === jobId);
+    const onWindowStart = (ev: Event) => {
+      const d = (ev as CustomEvent<{ jobId?: string; startedBy?: string }>).detail ?? {};
+      if (d.jobId && d.startedBy) pendingStarter.set(d.jobId, d.startedBy);
+      void adopt(d.startedBy ?? null);
+    };
+    window.addEventListener(AI_TRAINING_STARTED_EVENT, onWindowStart);
+    unlisteners.push(() => window.removeEventListener(AI_TRAINING_STARTED_EVENT, onWindowStart));
+    // App geoeffnet, waehrend schon ein Training laeuft
+    void adopt();
+
     add(listen<{ job_id?: string; data?: TrainingProgress }>('training-progress', (e) => {
       if (isDevJob(e.payload.job_id)) return;
       const d = e.payload.data;
       if (!d) return;
       setState((s) => {
+        if (!knowsJob(s, e.payload.job_id)) { void adopt(); return s; }
         if (!s.currentJob) return s;
         const next: TrainingState = {
           ...s,
@@ -145,7 +233,10 @@ export function TrainingContextProvider({ children }: { children: ReactNode }) {
       if (isDevJob(e.payload.job_id)) return;
       const msg = e.payload.data?.message;
       if (typeof msg === 'string' && msg.length > 0) {
-        setState((s) => (s.currentJob ? { ...s, statusMessage: msg } : s));
+        setState((s) => {
+          if (!knowsJob(s, e.payload.job_id)) { void adopt(); return s; }
+          return s.currentJob ? { ...s, statusMessage: msg } : s;
+        });
       }
     }));
 
@@ -208,7 +299,8 @@ export function TrainingContextProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const setCurrentJob = useCallback((job: TrainingJob | null) => {
-    setState(s => ({ ...s, currentJob: job }));
+    // Neues Training aus der App: keine KI-Herkunft uebernehmen
+    setState(s => ({ ...s, currentJob: job, startedBy: job && s.currentJob?.id === job.id ? s.startedBy : null }));
   }, []);
 
   const updateJobStatus = useCallback((status: TrainingJob['status'], error?: string) => {

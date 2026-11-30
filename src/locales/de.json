@@ -577,7 +577,8 @@
     "statusRunning": "Training läuft…",
     "statusCompleted": "Training abgeschlossen",
     "statusFailed": "Training fehlgeschlagen",
-    "statusStopped": "Training gestoppt"
+    "statusStopped": "Training gestoppt",
+    "startedBy": "Gestartet von {name}"
   },
   "firstLaunch": {
     "language": {
@@ -1662,7 +1663,8 @@
       "showLess": "Weniger anzeigen",
       "networkCategoryTitle": "Netzwerk- oder Zertifikatsfehler",
       "networkCategoryHint": "Der Download vortrainierter Gewichte scheiterte. Auf macOS fehlen dem Python-Framework oft die Zertifikate: \"Install Certificates.command\" im Python-Ordner unter /Applications ausführen. Sonst Internetverbindung, VPN oder Proxy prüfen."
-    }
+    },
+    "startedBy": "Gestartet von {name}"
   },
   "synapse": {
     "builder": {

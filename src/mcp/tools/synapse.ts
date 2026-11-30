@@ -4,6 +4,7 @@
 // die Leinwand, sonst in den Autosave, den der Builder beim Oeffnen laedt.
 // Graph-Edits nutzen denselben Executor wie der eingebaute Synapse-Agent.
 
+import { AI_TRAINING_STARTED_EVENT } from '../../contexts/TrainingContext';
 import { instanceFromRecord, type CodeDescription, type CustomNodeRecord } from '../../components/synapse/customNodes';
 import type { Edge, Node } from '@xyflow/react';
 import { NODE_DEFINITIONS, type NodeCategory } from '../../components/synapse/nodeTypes';
@@ -386,6 +387,9 @@ export const synapseTools: McpTool[] = [
       });
       registerVersionOnComplete(job.id, snap.modelName || 'Synapse Canvas Model', job.output_path ?? null);
       try { await call('enable_prevent_sleep'); } catch { /* optional */ }
+      try {
+        window.dispatchEvent(new CustomEvent(AI_TRAINING_STARTED_EVENT, { detail: { jobId: job.id, startedBy: ctx.client.name } }));
+      } catch { /* ohne Fenster (Tests) */ }
       return ok(`Training started (job ${job.id}). Progress: training_status.${snap.modelId ? '' : ' Note: the graph is not saved as a model, so the weights will not be attached to one.'}`, { job_id: job.id, runs_in: 'background' });
     },
   }),

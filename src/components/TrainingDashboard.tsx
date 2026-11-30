@@ -521,6 +521,7 @@ interface TrainingDashboardProps {
   startedAt: number;
   onStop: () => void;
   completedVersionId?: string | null;            // Version-ID nach erfolgreichem Training
+  startedBy?: string | null;                     // KI-Programm, das das Training gestartet hat (z. B. "Claude")
   onNavigateToAnalysis?: (id: string) => void;   // Navigiert zur Analyse-Seite
   // Error recovery
   onOpenKIAssistant?: () => void;                // Standard: öffnet KI-Metriken-Assistent
@@ -529,7 +530,7 @@ interface TrainingDashboardProps {
 }
 
 export default function TrainingDashboard({
-  isOpen, isMinimized, onMinimize, onMaximize, onClose,
+  startedBy = null, isOpen, isMinimized, onMinimize, onMaximize, onClose,
   mode, modelName, datasetName, config,
   job, lossPoints, statusMessage, sessionId, startedAt, onStop,
   completedVersionId, onNavigateToAnalysis,
@@ -735,9 +736,16 @@ export default function TrainingDashboard({
             {isFailed    && <AlertCircle className="w-5 h-5 text-red-400" />}
             {isStopped   && <Square className="w-5 h-5 text-gray-400" />}
             <div>
+              <div className="flex items-center gap-2 flex-wrap">
               <h2 className="text-white font-bold text-sm">
-                {isRunning ? t('trainingDashboard.statusRunning') : isCompleted ? t('trainingDashboard.statusCompleted') : isFailed ? t('trainingDashboard.statusFailed') : isStopped ? t('trainingDashboard.statusStopped') : t('trainingDashboard.titleDefault')}
-              </h2>
+                  {isRunning ? t('trainingDashboard.statusRunning') : isCompleted ? t('trainingDashboard.statusCompleted') : isFailed ? t('trainingDashboard.statusFailed') : isStopped ? t('trainingDashboard.statusStopped') : t('trainingDashboard.titleDefault')}
+                </h2>
+                {startedBy && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-medium bg-indigo-500/15 text-indigo-300 border border-indigo-400/20">
+                    <Sparkles className="w-3 h-3" /> {t('trainingDashboard.startedBy').replace('{name}', startedBy)}
+                  </span>
+                )}
+              </div>
               <p className="text-gray-500 text-xs">
                 {modelName} · {datasetName} · {mode === 'dev' ? t('trainingDashboard.modeDev') : t('trainingDashboard.modeStandard')}
                 {progress && ` · ${Math.round(percent)}%`}

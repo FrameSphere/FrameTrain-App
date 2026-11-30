@@ -199,6 +199,7 @@ export default function Dashboard({ userData, onLogout }: DashboardProps) {
           startedAt={trainingState.dashStartedAt}
           onStop={handleStopFromGlobal}
           completedVersionId={trainingState.completedVersionId}
+          startedBy={trainingState.startedBy}
           onNavigateToAnalysis={handleNavigateToAnalysis}
         />
       )}

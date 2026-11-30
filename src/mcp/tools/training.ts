@@ -1,5 +1,6 @@
 // Domaene training: Feintuning von Bibliotheksmodellen.
 
+import { AI_TRAINING_STARTED_EVENT } from '../../contexts/TrainingContext';
 import { estimateTrainingRam, ramVerdict, type ModelArch } from '../../ai/resourceEstimate';
 import { getRun, summarizeRun } from '../runLog';
 import { call, defineTool, ok, optNum, optObj, optStr, reqStr, S } from '../util';
@@ -163,7 +164,7 @@ export const trainingTools: McpTool[] = [
     required: ['model_id', 'dataset_id'],
     approval: 'always',
     annotations: { readOnlyHint: false },
-    async run(args) {
+    async run(args, ctx) {
       const model = await findModel(reqStr(args, 'model_id'));
       const ds = await findDataset(reqStr(args, 'dataset_id'));
       // Ohne task_type nimmt die Engine seq_classification — ein SegFormer,
@@ -185,7 +186,11 @@ export const trainingTools: McpTool[] = [
         config, versionId: optStr(args, 'version_id') ?? null,
       });
       try { await call('enable_prevent_sleep'); } catch { /* optional */ }
-      return ok(`Training started (job ${job.id}): ${model.name} on ${ds.name}. Progress: training_status.`, { job: jobBrief(job) });
+      // Die App zeigt das Training sofort an (Kapsel unten rechts, "Gestartet von ...")
+      try {
+        window.dispatchEvent(new CustomEvent(AI_TRAINING_STARTED_EVENT, { detail: { jobId: job.id, startedBy: ctx.client.name } }));
+      } catch { /* ohne Fenster (Tests) */ }
+      return ok(`Training started (job ${job.id}): ${model.name} on ${ds.name}. The user can follow it in the FrameTrain app. Progress: training_status.`, { job: jobBrief(job) });
     },
   }),
   defineTool({
