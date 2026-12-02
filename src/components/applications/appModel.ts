@@ -330,7 +330,14 @@ export function modelValue(r: {
   if (typeof r.confidence === 'number') v.confidence = r.confidence;
   else if (top.length) v.confidence = top[0].score;
   if (top.length) v.top = top;
-  if (Array.isArray(r.boxes)) { v.boxes = r.boxes; v.count = r.boxes.length; }
+  if (Array.isArray(r.boxes)) {
+    // Erkennung: Label = beste Klasse, Text = Kurzfassung; ohne Treffer beides leer
+    // (der Server meldet dann eine interne Kennung statt eines Labels)
+    v.boxes = r.boxes;
+    v.count = r.boxes.length;
+    v.label = r.boxes.length && top.length ? top[0].label : '';
+    if (!r.boxes.length) { v.text = ''; delete v.confidence; }
+  }
   const extra = r.extra ?? {};
   const outFile = (extra.audio_path ?? extra.image_path ?? null) as string | null;
   if (outFile) v.file = outFile;
@@ -345,6 +352,11 @@ export function flattenRow(order: string[], values: Record<string, Val>): Record
   for (const key of order) {
     const v = values[key];
     if (!v) continue;
+    // Zeile aus einer CSV-Eingabe: die Original-Spalten unveraendert uebernehmen
+    if (v.row && typeof v.row === 'object') {
+      for (const [c, x] of Object.entries(v.row as Record<string, unknown>)) row[c] = fmtValue(x);
+      continue;
+    }
     for (const f of ROW_FIELDS) {
       const x = v[f];
       if (x === undefined || x === null || x === '') continue;
@@ -368,7 +380,7 @@ export function toCsv(rows: Record<string, unknown>[], withHeader = true, column
 /** Ordnername aus einem Label: ohne Pfadzeichen, nie leer */
 export function safeFolderName(label: string): string {
   const s = label.replace(/[\\/:*?"<>|\x00-\x1f]/g, '_').trim().replace(/^\.+/, '').trim().slice(0, 80).trim();
-  return s || 'ohne_label';
+  return s || 'unlabeled';
 }
 
 // ── Neues Dokument ───────────────────────────────────────────────────────

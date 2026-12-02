@@ -24,11 +24,13 @@ function preview(v: Val | undefined): string {
   return `${main.replace(/\s+/g, ' ').slice(0, 80)}${conf}${count}`;
 }
 
-function ItemRow({ item, keys }: { item: ItemResult; keys: { key: string; label: string }[] }) {
+function ItemRow({ item, keys }: { item: ItemResult; keys: { key: string; label: string; type: string }[] }) {
   const { t } = useLanguage();
   const [openRow, setOpen] = useState(false);
   const errs = Object.entries(item.errors);
-  const lastKey = item.ran[item.ran.length - 1];
+  // Tabellen-Ausgaben zeigen nur den Dateipfad; aussagekraeftiger ist der Schritt davor
+  const shown = item.ran.filter(k => keys.find(x => x.key === k)?.type !== 'output.table');
+  const lastKey = shown[shown.length - 1] ?? item.ran[item.ran.length - 1];
   return (
     <div className="border-b" style={{ borderColor: 'var(--ft-line)' }}>
       <button type="button" onClick={() => setOpen(o => !o)} className="w-full flex items-start gap-2 px-3 py-2 text-left hover:bg-white/[0.03]">
@@ -119,7 +121,7 @@ export default function AppRunPanel({ doc, issues, runtime, onLive, onClose, onF
     onFinished(s);
   };
 
-  const keys = order.map(n => ({ key: n.key, label: n.label }));
+  const keys = order.map(n => ({ key: n.key, label: n.label, type: n.type as string }));
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
   const folderOf = (p: string) => p.replace(/[\\/][^\\/]*$/, '');
 

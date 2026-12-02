@@ -228,7 +228,7 @@ export async function runApp(doc: AppDoc, inputs: RunInputs, rt: AppRuntime, opt
             const { fileKey, byKey } = sortFile.get(node.key)!;
             const src = fileKey ? values[fileKey]?.file : undefined;
             if (typeof src !== 'string' || !src) throw new Error('no-file');
-            const label = mainText(byKey ? { label: values[byKey]?.label } : undefined) || 'ohne_label';
+            const label = mainText(byKey ? { label: values[byKey]?.label } : undefined) || 'unlabeled';
             const dest = await rt.copyFile(src, String(c.folder ?? ''), label);
             summary.sorted++;
             values[node.key] = { file: dest, text: label };

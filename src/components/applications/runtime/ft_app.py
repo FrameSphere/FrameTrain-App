@@ -136,8 +136,13 @@ def model_value(r):
     if top:
         v["top"] = top
     if isinstance(r.get("boxes"), list):
+        # Erkennung: Label = beste Klasse, Text = Kurzfassung; ohne Treffer beides leer
         v["boxes"] = r["boxes"]
         v["count"] = len(r["boxes"])
+        v["label"] = top[0]["label"] if r["boxes"] and top else ""
+        if not r["boxes"]:
+            v["text"] = ""
+            v.pop("confidence", None)
     extra = r.get("extra") or r
     out_file = extra.get("audio_path") or extra.get("image_path")
     if out_file:
@@ -154,6 +159,11 @@ def flatten_row(order, values):
     for key in order:
         v = values.get(key)
         if not v:
+            continue
+        # Zeile aus einer CSV-Eingabe: die Original-Spalten unveraendert uebernehmen
+        if isinstance(v.get("row"), dict):
+            for c, x in v["row"].items():
+                row[c] = fmt(x)
             continue
         for f in ROW_FIELDS:
             x = v.get(f)
@@ -178,7 +188,7 @@ def to_csv(rows, columns, header=True):
 def safe_folder(label):
     s = re.sub(r'[\\/:*?"<>|\x00-\x1f]', "_", label or "")
     s = s.strip().lstrip(".").strip()[:80].strip()
-    return s or "ohne_label"
+    return s or "unlabeled"
 
 
 # ---------------------------------------------------------------- Dateien
@@ -478,7 +488,7 @@ class Context:
     def sort(self, key, src, label):
         if not src:
             raise ModelError("Keine Datei zum Sortieren")
-        label = fmt(label) or "ohne_label"
+        label = fmt(label) or "unlabeled"
         dest = copy_into(src, self.app.outputs[key]["folder"], label)
         self.app.sorted += 1
         return {"file": dest, "text": label}

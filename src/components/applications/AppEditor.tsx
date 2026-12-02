@@ -7,7 +7,7 @@ import {
   type Connection, type Edge, type EdgeChange, type Node, type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowLeft, Check, Copy, Download, Loader2, Play } from 'lucide-react';
+import { ArrowLeft, Check, Copy, Download, Loader2, Play, Redo2, Undo2 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
   NODE_GROUP, PALETTE, isInput, isOutput, newId, newNode, validateApp,
@@ -79,15 +79,60 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
       setSaveState({ kind: 'error', error: String(e) });
     }
   }, [onSaved]);
-  const update = useCallback((next: AppDoc | ((d: AppDoc) => AppDoc)) => {
-    setDoc(prev => {
-      const d = typeof next === 'function' ? next(prev) : next;
-      pending.current = d;
-      if (timer.current) window.clearTimeout(timer.current);
-      timer.current = window.setTimeout(() => { void flush(); }, 500);
-      return d;
-    });
+  // Rueckgaengig: Zustaende vor einer Aenderung; schnelle Folgen (Tippen, Ziehen)
+  // landen als ein Schritt im Verlauf.
+  const docRef = useRef(doc);
+  const undoStack = useRef<AppDoc[]>([]);
+  const redoStack = useRef<AppDoc[]>([]);
+  const lastPush = useRef(0);
+  const [, setHistoryTick] = useState(0);
+  const commit = useCallback((d: AppDoc) => {
+    docRef.current = d;
+    setDoc(d);
+    pending.current = d;
+    if (timer.current) window.clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => { void flush(); }, 500);
   }, [flush]);
+  const update = useCallback((next: AppDoc | ((d: AppDoc) => AppDoc)) => {
+    const prev = docRef.current;
+    const d = typeof next === 'function' ? next(prev) : next;
+    if (d === prev) return;
+    const now = Date.now();
+    if (now - lastPush.current > 800) {
+      undoStack.current = [...undoStack.current.slice(-99), prev];
+      redoStack.current = [];
+      setHistoryTick(x => x + 1);
+    }
+    lastPush.current = now;
+    commit(d);
+  }, [commit]);
+  const undo = useCallback(() => {
+    const prev = undoStack.current.pop();
+    if (!prev) return;
+    redoStack.current = [...redoStack.current, docRef.current];
+    lastPush.current = 0;
+    setHistoryTick(x => x + 1);
+    commit({ ...prev, last_run: docRef.current.last_run });
+  }, [commit]);
+  const redo = useCallback(() => {
+    const next = redoStack.current.pop();
+    if (!next) return;
+    undoStack.current = [...undoStack.current, docRef.current];
+    lastPush.current = 0;
+    setHistoryTick(x => x + 1);
+    commit({ ...next, last_run: docRef.current.last_run });
+  }, [commit]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
+      const el = e.target as HTMLElement | null;
+      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
+      e.preventDefault();
+      if (e.shiftKey) redo(); else undo();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [undo, redo]);
   useEffect(() => () => { void flush(); }, [flush]);
 
   // ── Flaeche: Knoten behalten Groesse/Auswahl, Inhalte kommen aus doc ──
@@ -214,6 +259,12 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
           {saveState.kind === 'saved' ? t('applications.editor.saved') : saveState.kind === 'saving' ? t('applications.editor.saving') : t('applications.editor.saveError', { error: saveState.error ?? '' })}
         </span>
         <span className="flex-1" />
+        <button onClick={undo} disabled={!undoStack.current.length} className="ft-icon-btn disabled:opacity-30" title={t('applications.editor.undo')} aria-label={t('applications.editor.undo')} data-testid="app-undo">
+          <Undo2 className="w-[16px] h-[16px]" />
+        </button>
+        <button onClick={redo} disabled={!redoStack.current.length} className="ft-icon-btn disabled:opacity-30" title={t('applications.editor.redo')} aria-label={t('applications.editor.redo')}>
+          <Redo2 className="w-[16px] h-[16px]" />
+        </button>
         <span className="text-[12px]" style={{ color: errors ? 'var(--ft-warn)' : 'var(--ft-ok)' }}>
           {errors ? t('applications.editor.issues', { count: errors }) : t('applications.editor.ready')}
         </span>
@@ -301,7 +352,7 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
               runtime={runtime}
               onLive={setLive}
               onClose={() => { setRunOpen(false); setLive(null); }}
-              onFinished={s => update(d => ({ ...d, last_run: { at: Date.now(), items: s.done, errors: s.errors } }))}
+              onFinished={s => commit({ ...docRef.current, last_run: { at: Date.now(), items: s.done, errors: s.errors } })}
             />
           </div>
         )}

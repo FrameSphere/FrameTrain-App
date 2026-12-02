@@ -80,7 +80,7 @@ export default function AppInspector({ doc, node, issues, models, onChange, onDe
   onChange: (doc: AppDoc) => void;
   onDelete: (id: string) => void;
 }) {
-  const { t } = useLanguage();
+  const { t, language } = useLanguage();
   const tplRef = useRef<HTMLTextAreaElement | null>(null);
   const [labelDraft, setLabelDraft] = useState(node?.label ?? '');
   useEffect(() => { setLabelDraft(node?.label ?? ''); }, [node?.id, node?.label]);
@@ -180,7 +180,7 @@ export default function AppInspector({ doc, node, issues, models, onChange, onDe
       {node.type === 'input.folder' && (
         <>
           <Field label={t('applications.inspector.folder')}>
-            <PathInput value={c.path ?? ''} onChange={v => set({ path: v })} pick={pickDir} placeholder="~/Bilder/Eingang" />
+            <PathInput value={c.path ?? ''} onChange={v => set({ path: v })} pick={pickDir} placeholder={language === 'de' ? '~/Bilder/Eingang' : '~/Pictures/Inbox'} />
           </Field>
           <Field label={t('applications.inspector.accept')}>
             <select value={c.accept ?? 'any'} onChange={e => set({ accept: e.target.value })} className={inputCls}>
@@ -241,7 +241,7 @@ export default function AppInspector({ doc, node, issues, models, onChange, onDe
             </>
           )}
           <p className="text-[11.5px] text-gray-500 mb-3.5 leading-snug">{t('applications.inspector.inputRule')}</p>
-          <Field label={t('applications.inspector.question')} hint={t('applications.inspector.questionHint', { example: '{{schritt.text}}' })}>
+          <Field label={t('applications.inspector.question')} hint={t('applications.inspector.questionHint', { example: language === 'de' ? '{{schritt.text}}' : '{{step.text}}' })}>
             <input value={c.question ?? ''} onChange={e => set({ question: e.target.value })} className={`${inputCls} font-mono text-[12px]`} />
           </Field>
           <div className="grid grid-cols-2 gap-2">
@@ -279,7 +279,7 @@ export default function AppInspector({ doc, node, issues, models, onChange, onDe
       )}
 
       {node.type === 'template' && (
-        <Field label={t('applications.inspector.template')} hint={t('applications.inspector.templateHint', { tplInput: '{{input}}', tplField: '{{name.feld}}' })}>
+        <Field label={t('applications.inspector.template')} hint={t('applications.inspector.templateHint', { tplInput: '{{input}}', tplField: language === 'de' ? '{{name.feld}}' : '{{name.field}}' })}>
           <textarea ref={tplRef} value={c.template ?? ''} rows={6} onChange={e => set({ template: e.target.value })} className={`${inputCls} font-mono text-[12px] resize-y`} spellCheck={false} />
           <ValueChips doc={doc} node={node} onInsert={s => insertTpl('template', s)} />
         </Field>

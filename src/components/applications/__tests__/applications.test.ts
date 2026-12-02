@@ -280,3 +280,38 @@ describe('Applications: Texte je Baustein', () => {
     }
   });
 });
+
+describe('Applications: Befunde Live-Test 1.12.0', () => {
+  it('CSV-Ausgabe uebernimmt die Original-Spalten der Eingabetabelle', async () => {
+    const { flattenRow } = await import('../appModel');
+    const row = flattenRow(['table', 'cls'], {
+      table: { text: 'gut', name: '#1', row: { id: '7', text: 'gut' } },
+      cls: { label: 'pos', text: 'pos', confidence: 0.9 },
+    });
+    expect(row).toEqual({ id: '7', text: 'gut', 'cls.text': 'pos', 'cls.label': 'pos', 'cls.confidence': 0.9 });
+  });
+  it('Erkennung ohne Treffer: kein internes "Keine Objekte" als Label', async () => {
+    const { modelValue } = await import('../appModel');
+    const none = modelValue({ predicted: 'Keine Objekte', confidence: null, top_predictions: [], boxes: [] });
+    expect(none.label).toBe('');
+    expect(none.text).toBe('');
+    expect(none.count).toBe(0);
+    const hit = modelValue({ predicted: '2x person', confidence: 0.91, top_predictions: [{ label: 'person', score: 0.91 }], boxes: [{}, {}] });
+    expect(hit.label).toBe('person');
+    expect(hit.text).toBe('2x person');
+    expect(hit.count).toBe(2);
+  });
+  it('Python-Laufzeit verhaelt sich gleich', () => {
+    const dir = join(__dirname, '..', 'runtime');
+    const out = execFileSync('python3', ['-c', [
+      'import json,sys; sys.path.insert(0, sys.argv[1]); import ft_app as f',
+      'a=f.flatten_row(["table","cls"],{"table":{"text":"gut","name":"#1","row":{"id":"7","text":"gut"}},"cls":{"label":"pos","text":"pos","confidence":0.9}})',
+      'b=f.model_value({"predicted":"Keine Objekte","confidence":None,"top_predictions":[],"boxes":[]})',
+      'print(json.dumps([a,b]))',
+    ].join('\n'), dir]).toString();
+    const [a, b] = JSON.parse(out);
+    expect(a).toEqual({ id: '7', text: 'gut', 'cls.text': 'pos', 'cls.label': 'pos', 'cls.confidence': 0.9 });
+    expect(b.label).toBe('');
+    expect(b.text).toBe('');
+  });
+});

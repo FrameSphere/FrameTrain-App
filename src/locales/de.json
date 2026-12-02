@@ -5444,7 +5444,9 @@
       "deleteNode": "Baustein entfernen",
       "fitView": "Alles zeigen",
       "issues": "{count} offene Punkte",
-      "ready": "Bereit zum Ausführen"
+      "ready": "Bereit zum Ausführen",
+      "undo": "Rückgängig (⌘Z)",
+      "redo": "Wiederholen (⇧⌘Z)"
     },
     "inspector": {
       "app": "Application",

@@ -147,7 +147,7 @@ pub fn safe_folder(label: &str) -> String {
     let s = s.trim().trim_start_matches('.').trim();
     let s: String = s.chars().take(80).collect();
     let s = s.trim().to_string();
-    if s.is_empty() { "ohne_label".into() } else { s }
+    if s.is_empty() { "unlabeled".into() } else { s }
 }
 
 /// Kopiert eine Datei nach folder/<label>/, ohne etwas zu ueberschreiben.
@@ -377,7 +377,7 @@ mod tests {
     fn ordnernamen_ohne_pfadzeichen() {
         assert_eq!(safe_folder("a/b:c"), "a_b_c");
         assert_eq!(safe_folder("  ..geheim "), "geheim");
-        assert_eq!(safe_folder(""), "ohne_label");
+        assert_eq!(safe_folder(""), "unlabeled");
     }
 
     #[test]

@@ -5462,7 +5462,9 @@
       "deleteNode": "Remove block",
       "fitView": "Show all",
       "issues": "{count} open points",
-      "ready": "Ready to run"
+      "ready": "Ready to run",
+      "undo": "Undo (⌘Z)",
+      "redo": "Redo (⇧⌘Z)"
     },
     "inspector": {
       "app": "Application",
