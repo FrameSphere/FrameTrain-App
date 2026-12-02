@@ -18,6 +18,7 @@ import TrainingDashboard from './TrainingDashboard';
 import SynapseBuilder from './synapse/SynapseBuilder';
 import StudioPanel from './studio/StudioPanel';
 import HostingPanel from './hosting/HostingPanel';
+import ApplicationsPanel from './applications/ApplicationsPanel';
 import TeamPanel from './team/TeamPanel';
 import type { TeamInfo } from '../team/team';
 import { listen } from '@tauri-apps/api/event';
@@ -38,7 +39,7 @@ interface DashboardProps {
   onLogout: () => void;
 }
 
-type View = 'home' | 'models' | 'training' | 'dataset' | 'analysis' | 'tests' | 'versions' | 'settings' | 'laboratory' | 'synapse' | 'studio' | 'hosting' | 'team';
+type View = 'home' | 'models' | 'training' | 'dataset' | 'analysis' | 'tests' | 'versions' | 'settings' | 'laboratory' | 'synapse' | 'studio' | 'hosting' | 'applications' | 'team';
 
 export default function Dashboard({ userData, onLogout }: DashboardProps) {
   const [currentView, setCurrentView] = useState<View>('home');
@@ -82,6 +83,8 @@ export default function Dashboard({ userData, onLogout }: DashboardProps) {
         return <LaboratoryPanel userId={userData.userId} />;
       case 'hosting':
         return <HostingPanel />;
+      case 'applications':
+        return <ApplicationsPanel />;
       case 'versions':
         return <VersionManager />;
       case 'settings':
@@ -130,6 +133,9 @@ export default function Dashboard({ userData, onLogout }: DashboardProps) {
     clearTraining();
   };
 
+  // Synapse und Applications nutzen die ganze Flaeche (eigene Raender)
+  const fullBleed = currentView === 'synapse' || currentView === 'applications';
+
   return (
     // Fensterwand (getoent mit dem Akzent), darauf Glas-Seitenleiste und eine
     // deckende Arbeitsflaeche. Ziehbarer Fensterrand: main.tsx.
@@ -148,8 +154,8 @@ export default function Dashboard({ userData, onLogout }: DashboardProps) {
         onLogout={onLogout}
       />
       
-      <main className={`ft-sheet relative flex-1 min-w-0 rounded-[12px] ${currentView === 'synapse' ? `overflow-hidden flex flex-col ${IS_MAC ? 'pt-5' : ''}` : 'overflow-auto'}`}>
-        <div className={currentView === 'synapse' ? 'flex-1 min-h-0' : 'max-w-7xl mx-auto px-8 pt-7 pb-28'}>
+      <main className={`ft-sheet relative flex-1 min-w-0 rounded-[12px] ${fullBleed ? `overflow-hidden flex flex-col ${IS_MAC && currentView === 'synapse' ? 'pt-5' : ''}` : 'overflow-auto'}`}>
+        <div className={fullBleed ? 'flex-1 min-h-0' : 'max-w-7xl mx-auto px-8 pt-7 pb-28'}>
           {renderView()}
         </div>
       </main>

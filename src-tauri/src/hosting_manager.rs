@@ -307,6 +307,34 @@ fn sync_slots(state: &HostingState) {
     }
 }
 
+/// Nimmt ein Modell in die Hosting-Liste auf, ohne es zu laden (Applications):
+/// geladen wird es bei der ersten Anfrage. true, wenn es neu ist.
+pub fn register(app: &tauri::AppHandle, state: &HostingState, version_id: &str, model_id: &str, name: &str) -> Result<bool, String> {
+    let snapshot = {
+        let mut s = state.settings.lock().unwrap();
+        if s.hosted.iter().any(|h| h.version_id == version_id) {
+            return Ok(false);
+        }
+        s.hosted.push(HostedModel {
+            version_id: version_id.to_string(),
+            model_id: model_id.to_string(),
+            name: name.to_string(),
+            autoload: false,
+            modality: None,
+            input_kind: None,
+            task: None,
+        });
+        if s.default_id.is_none() {
+            s.default_id = Some(version_id.to_string());
+        }
+        s.clone()
+    };
+    save_settings_file(app, &snapshot)?;
+    sync_slots(state);
+    for h in list(state) { emit_info(app, &h); }
+    Ok(true)
+}
+
 fn emit_info(app: &tauri::AppHandle, info: &HostInfo) {
     let _ = app.emit(EV_STATUS, info);
     crate::hosting_desktop::refresh_tray(app);

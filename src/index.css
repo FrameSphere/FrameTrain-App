@@ -614,3 +614,17 @@ button[class*="from-[var(--ft-accent)]"]:hover:not(:disabled) { opacity: 1; back
   .ft-cell:has(> .ft-go) .ft-st-word { display: none; }
   .ft-capsule-curve { display: none; }
 }
+
+/* ── Applications: Flaeche ─────────────────────────────────────────────── */
+.ft-app-flow { background: transparent; }
+.ft-app-flow .react-flow__handle.ft-app-handle {
+  width: 10px; height: 10px; border-radius: 999px;
+  background: var(--ft-panel); border: 1.5px solid var(--ft-line-strong);
+}
+.ft-app-flow .react-flow__handle.ft-app-handle:hover { border-color: var(--ft-accent); }
+.ft-app-flow .react-flow__handle.ft-app-handle-yes { border-color: var(--ft-ok); }
+.ft-app-flow .react-flow__handle.ft-app-handle-no { border-color: var(--ft-warn); }
+.ft-app-flow .react-flow__controls { box-shadow: none; border: 1px solid var(--ft-line); border-radius: 10px; overflow: hidden; }
+.ft-app-flow .react-flow__controls-button { background: var(--ft-panel-2); border-bottom: 1px solid var(--ft-line); fill: var(--ft-muted); }
+.ft-app-flow .react-flow__controls-button:hover { background: var(--ft-hover); }
+.ft-app-flow .react-flow__edge.selected .react-flow__edge-path { stroke: var(--ft-accent) !important; }

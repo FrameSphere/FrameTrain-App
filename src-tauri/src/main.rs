@@ -25,6 +25,7 @@ mod custom_nodes;
 mod hosting_manager;
 mod hosting_desktop;
 mod hosting_api;
+mod applications;
 mod hotkey_tap;
 mod laboratory_manager;
 mod studio_manager;
@@ -397,6 +398,18 @@ fn main() {
             hosting_manager::hosting_chat_load,
             hosting_manager::hosting_chat_save,
             hosting_manager::hosting_chat_append,
+            applications::apps_list,
+            applications::apps_get,
+            applications::apps_save,
+            applications::apps_delete,
+            applications::apps_list_folder,
+            applications::apps_read_text,
+            applications::apps_write_text,
+            applications::apps_copy_file,
+            applications::apps_ensure_hosted,
+            applications::apps_export_estimate,
+            applications::apps_export,
+            applications::apps_api_info,
             hosting_desktop::hosting_capture_screenshot,
             hosting_desktop::hosting_open_screen_permission,
             hosting_desktop::hosting_reset_screen_permission,

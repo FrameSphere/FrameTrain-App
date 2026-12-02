@@ -12,6 +12,7 @@ import {
   Network,
   Server,
   Users,
+  Workflow,
   type LucideIcon,
 } from 'lucide-react';
 import type { TeamInfo } from '../team/team';
@@ -64,6 +65,7 @@ export default function Sidebar({ currentView, onViewChange, userEmail, memberNa
     ] },
     { title: t('sidebar.groups.use'), items: [
       { id: 'hosting',  label: t('sidebar.nav.hosting'),     icon: Server },
+      { id: 'applications', label: t('sidebar.nav.applications'), icon: Workflow, beta: true },
       { id: 'synapse',  label: t('sidebar.nav.synapse'),     icon: Network, beta: true },
     ] },
   ];
