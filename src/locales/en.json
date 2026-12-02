@@ -5457,7 +5457,7 @@
       "saving": "Saving …",
       "saveError": "Not saved: {error}",
       "palette": "Blocks",
-      "paletteHint": "Click attaches the block to the selected one. Drag places it freely on the canvas.",
+      "paletteHint": "Click attaches the block to the selected one. Drag places it freely on the canvas. Right-click shows more actions.",
       "emptyCanvas": "Pick a block on the left to start.",
       "deleteNode": "Remove block",
       "fitView": "Show all",
@@ -5586,6 +5586,31 @@
       "close": "Done",
       "blocked": "Resolve the open points in the workflow first.",
       "modelError": "{name}: {error}"
+    },
+    "menu": {
+      "group": "Application",
+      "selection": "{count} blocks",
+      "duplicate": "Duplicate",
+      "copy": "Copy",
+      "cut": "Cut",
+      "paste": "Paste here",
+      "addNext": "Append next block",
+      "disconnect": "Remove connections",
+      "delete": "Delete",
+      "deleteEdge": "Delete connection",
+      "insertHere": "Insert block here",
+      "selectAll": "Select all",
+      "arrange": "Arrange automatically",
+      "fit": "Show everything",
+      "run": "Start test run",
+      "undo": "Undo",
+      "redo": "Redo",
+      "showCode": "Show code",
+      "showCanvas": "Show canvas",
+      "export": "Export",
+      "open": "Open",
+      "newApp": "New application",
+      "import": "Import workflow.json"
     }
   }
 }

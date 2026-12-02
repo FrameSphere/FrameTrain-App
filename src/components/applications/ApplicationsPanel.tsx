@@ -4,7 +4,8 @@
 import { useCallback, useEffect, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
-import { AudioLines, Copy, FileUp, FolderInput, Plus, Split, Table, Trash2, Workflow, X, type LucideIcon } from 'lucide-react';
+import { AudioLines, Copy, FileUp, FolderInput, FolderOpen, Plus, Split, Table, Trash2, Workflow, X, type LucideIcon } from 'lucide-react';
+import { useContextMenuActions, type ContextMenuAction } from '../../ui/contextMenuRegistry';
 import { useLanguage } from '../../contexts/LanguageContext';
 import ModalPortal from '../ui/ModalPortal';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -108,6 +109,33 @@ export default function ApplicationsPanel() {
     }
   };
 
+  const removeApp = async (a: AppDoc) => {
+    if (!window.confirm(t('applications.deleteConfirm', { name: a.name }))) return;
+    await appsApi.remove(a.id).catch(e => setError(String(e)));
+    setApps(list => list.filter(x => x.id !== a.id));
+  };
+
+  // Rechtsklick: auf einer Karte deren Aktionen, sonst Neu und Import
+  useContextMenuActions(ctx => {
+    if (editing) return [];
+    const group = t('applications.title');
+    const id = (ctx.target?.closest('[data-app-id]') as HTMLElement | null)?.getAttribute('data-app-id');
+    const a = id ? apps.find(x => x.id === id) : null;
+    const out: ContextMenuAction[] = [];
+    if (a) {
+      out.push(
+        { id: 'apps-open', group: a.name, label: t('applications.menu.open'), icon: FolderOpen, onSelect: () => setEditing(a) },
+        { id: 'apps-dup', group: a.name, label: t('applications.duplicate'), icon: Copy, onSelect: () => { void duplicate(a); } },
+        { id: 'apps-del', group: a.name, label: t('applications.delete'), icon: Trash2, danger: true, onSelect: () => { void removeApp(a); } },
+      );
+    }
+    out.push(
+      { id: 'apps-new', group, label: t('applications.menu.newApp'), icon: Plus, onSelect: () => setCreating(true) },
+      { id: 'apps-import', group, label: t('applications.menu.import'), icon: FileUp, onSelect: () => { void importFile(); } },
+    );
+    return out;
+  });
+
   if (editing) {
     return (
       <AppEditor
@@ -152,7 +180,7 @@ export default function ApplicationsPanel() {
             {apps.map(a => {
               const chain = chainSummary(a, 6);
               return (
-                <div key={a.id} className="group rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.05] transition-colors flex flex-col" data-testid="app-card">
+                <div key={a.id} data-app-id={a.id} className="group rounded-2xl border border-white/10 bg-white/[0.03] hover:bg-white/[0.05] transition-colors flex flex-col" data-testid="app-card">
                   <button type="button" onClick={() => setEditing(a)} className="text-left px-4 pt-3.5 pb-3 flex-1">
                     <div className="flex items-center gap-2">
                       <Workflow className="w-4 h-4 text-gray-500 flex-none" />
@@ -166,11 +194,7 @@ export default function ApplicationsPanel() {
                       {t('applications.steps', { count: a.nodes.length })} · {a.last_run ? t('applications.lastRun', { when: relTime(a.last_run.at, language), items: a.last_run.items }) : t('applications.neverRun')}
                     </span>
                     <button onClick={() => void duplicate(a)} className="p-1 rounded-md text-gray-500 hover:text-white opacity-0 group-hover:opacity-100 focus:opacity-100" title={t('applications.duplicate')} aria-label={t('applications.duplicate')}><Copy className="w-3.5 h-3.5" /></button>
-                    <button onClick={async () => {
-                      if (!window.confirm(t('applications.deleteConfirm', { name: a.name }))) return;
-                      await appsApi.remove(a.id).catch(e => setError(String(e)));
-                      setApps(list => list.filter(x => x.id !== a.id));
-                    }} className="p-1 rounded-md text-gray-500 hover:text-red-300 opacity-0 group-hover:opacity-100 focus:opacity-100" title={t('applications.delete')} aria-label={t('applications.delete')}><Trash2 className="w-3.5 h-3.5" /></button>
+                    <button onClick={() => { void removeApp(a); }} className="p-1 rounded-md text-gray-500 hover:text-red-300 opacity-0 group-hover:opacity-100 focus:opacity-100" title={t('applications.delete')} aria-label={t('applications.delete')}><Trash2 className="w-3.5 h-3.5" /></button>
                   </div>
                 </div>
               );

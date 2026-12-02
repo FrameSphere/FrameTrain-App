@@ -5439,7 +5439,7 @@
       "saving": "Speichert …",
       "saveError": "Nicht gespeichert: {error}",
       "palette": "Bausteine",
-      "paletteHint": "Klicken hängt den Baustein an den ausgewählten an. Ziehen setzt ihn frei auf die Fläche.",
+      "paletteHint": "Klicken hängt den Baustein an den ausgewählten an. Ziehen setzt ihn frei auf die Fläche. Rechtsklick zeigt weitere Aktionen.",
       "emptyCanvas": "Wähle links einen Baustein, um zu beginnen.",
       "deleteNode": "Baustein entfernen",
       "fitView": "Alles zeigen",
@@ -5568,6 +5568,31 @@
       "close": "Fertig",
       "blocked": "Erst die offenen Punkte im Workflow erledigen.",
       "modelError": "{name}: {error}"
+    },
+    "menu": {
+      "group": "Application",
+      "selection": "{count} Bausteine",
+      "duplicate": "Duplizieren",
+      "copy": "Kopieren",
+      "cut": "Ausschneiden",
+      "paste": "Hier einfügen",
+      "addNext": "Nächsten Baustein anhängen",
+      "disconnect": "Verbindungen lösen",
+      "delete": "Löschen",
+      "deleteEdge": "Verbindung löschen",
+      "insertHere": "Baustein hier einfügen",
+      "selectAll": "Alles auswählen",
+      "arrange": "Automatisch anordnen",
+      "fit": "Alles zeigen",
+      "run": "Testlauf starten",
+      "undo": "Rückgängig",
+      "redo": "Wiederholen",
+      "showCode": "Code anzeigen",
+      "showCanvas": "Fläche anzeigen",
+      "export": "Exportieren",
+      "open": "Öffnen",
+      "newApp": "Neue Application",
+      "import": "workflow.json importieren"
     }
   }
 }

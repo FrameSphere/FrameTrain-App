@@ -31,6 +31,9 @@ export interface ContextMenuAction {
  *  (die Box unter dem Zeiger, die Karte eines Datensatzes). */
 export interface ContextMenuContext {
   target: HTMLElement | null;
+  /** Zeigerposition beim Rechtsklick (Bildschirmkoordinaten), etwa zum Einfuegen an dieser Stelle. */
+  x?: number;
+  y?: number;
 }
 
 type Provider = (ctx: ContextMenuContext) => ContextMenuAction[];

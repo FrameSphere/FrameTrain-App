@@ -77,7 +77,7 @@ export default function AppContextMenu() {
       }
       e.preventDefault();
       const selection = window.getSelection()?.toString().trim() ?? '';
-      const pageActions = collectContextMenuActions({ target });
+      const pageActions = collectContextMenuActions({ target, x: e.clientX, y: e.clientY });
       setCopied(false);
       setOpenSub(null);
       setMenu({ x: e.clientX, y: e.clientY, selection, pageActions });

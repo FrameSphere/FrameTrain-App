@@ -2,7 +2,10 @@ import React, { useState, useCallback } from "react";
 import { Download, Pencil, PanelLeftClose, PanelLeftOpen, Plus, Trash2, Upload } from "lucide-react";
 import { CUSTOM_ICONS, matchesSearch, type CustomNodeRecord } from "./customNodes";
 import { NODE_CATEGORIES, NodeDefinition } from "./nodeTypes";
-import { dragState } from "./dragState";
+import { startPaletteDrag } from "../ui/paletteDrag";
+
+/** Kennung fuer Synapse-Bausteine beim Ziehen auf die Flaeche */
+export const SYNAPSE_DRAG = "synapse:";
 import { useLanguage } from "../../contexts/LanguageContext";
 
 // ─── Icons & Colors ───────────────────────────────────────────────────────────
@@ -57,13 +60,7 @@ const CustomCard: React.FC<{
   const Icon = CUSTOM_ICONS[rec.definition.icon] ?? CUSTOM_ICONS.sparkles;
   return (
     <div
-      draggable
-      onDragStart={(e) => {
-        dragState.nodeType = `custom:${rec.id}`;
-        e.dataTransfer.setData("text/plain", `custom:${rec.id}`);
-        e.dataTransfer.effectAllowed = "copy";
-        e.currentTarget.addEventListener("dragend", () => { dragState.nodeType = null; }, { once: true });
-      }}
+      onPointerDown={(e) => startPaletteDrag(e, `${SYNAPSE_DRAG}custom:${rec.id}`, rec.name, color)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={onAdd}
@@ -100,50 +97,10 @@ const NodeCard: React.FC<{
 }> = ({ node, color, onAdd }) => {
   const [hovered, setHovered] = useState(false);
 
-  // Sets dragState.nodeType (shared module var) — reliable in Tauri WKWebView.
-  // Also writes text/plain as a standard fallback.
-  // Ghost element stays in DOM until dragend to avoid WebKit capture issues.
-  const handleDragStart = useCallback(
-    (e: React.DragEvent) => {
-      // Primary: module-level shared state (bypasses dataTransfer MIME issues)
-      dragState.nodeType = node.type;
-
-      // Fallback: text/plain is universally supported
-      e.dataTransfer.setData("text/plain", node.type);
-      e.dataTransfer.effectAllowed = "copy";
-
-      // Ghost drag image — keep in DOM until dragend (not setTimeout 0)
-      const ghost = document.createElement("div");
-      ghost.innerText = node.label;
-      ghost.style.cssText = [
-        "position:fixed",
-        "top:-200px",
-        "left:-200px",
-        "background:#1e293b",
-        "color:#a78bfa",
-        "padding:4px 12px",
-        "border-radius:5px",
-        "font-size:12px",
-        "font-family:monospace",
-        "border:1px solid #a78bfa40",
-        "white-space:nowrap",
-        "pointer-events:none",
-      ].join(";");
-      document.body.appendChild(ghost);
-      e.dataTransfer.setDragImage(ghost, 0, 0);
-      // Remove only after drag ends, not immediately
-      e.currentTarget.addEventListener("dragend", () => {
-        if (document.body.contains(ghost)) document.body.removeChild(ghost);
-        dragState.nodeType = null;
-      }, { once: true });
-    },
-    [node]
-  );
 
   return (
     <div
-      draggable
-      onDragStart={handleDragStart}
+      onPointerDown={(e) => startPaletteDrag(e, SYNAPSE_DRAG + node.type, node.label, color)}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onClick={onAdd}

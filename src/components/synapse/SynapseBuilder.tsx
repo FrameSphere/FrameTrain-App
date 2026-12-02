@@ -35,7 +35,8 @@ import { PropertyPanel } from "./PropertyPanel";
 import { TrainingConsole, TrainingConfig, TrainingMetrics, TrainingStatus } from "./TrainingConsole";
 import { NODE_DEFINITIONS, NodeDefinition } from "./nodeTypes";
 import { SynapseNodeComponent } from "./nodes/SynapseNodeComponent";
-import { dragState } from "./dragState";
+import { usePaletteDrop } from "../ui/paletteDrag";
+import { SYNAPSE_DRAG } from "./NodeLibrary";
 import { generateTrainingScript, extractCanvasModelClass } from "./codeGenerator";
 import { buildCanvasGraphIR, LOADER_NODE_TYPES } from "./graphIR";
 import { attachSynapseBuilder, type SynapseSnapshot } from "./synapseGraphStore";
@@ -582,29 +583,25 @@ const SynapseBuilderInner: React.FC<SynapseBuilderProps> = ({ userId }) => {
   );
 
   // ── Drag & Drop ───────────────────────────────────────────────────────
-  const onDragOver = useCallback((e: React.DragEvent) => {
-    e.preventDefault();
-    e.dataTransfer.dropEffect = "copy";
-  }, []);
-
-  const onDrop = useCallback(
-    (e: React.DragEvent) => {
-      e.preventDefault();
-      const nodeType = dragState.nodeType ?? e.dataTransfer.getData("text/plain");
-      dragState.nodeType = null;
-      if (!nodeType) return;
+  // Bausteine kommen per Pointer-Ziehen aus der Bibliothek (paletteDrag.ts):
+  // HTML5-drop erreicht die Flaeche in Tauri unter macOS nicht.
+  const dropNode = useCallback(
+    (payload: string, x: number, y: number) => {
+      if (!payload.startsWith(SYNAPSE_DRAG) || !rfRef.current) return;
+      const nodeType = payload.slice(SYNAPSE_DRAG.length);
+      const position = rfRef.current.screenToFlowPosition({ x, y });
       if (nodeType.startsWith("custom:")) {
         const rec = customNodes.find((r) => `custom:${r.id}` === nodeType);
-        if (rec && rfRef.current) addCustomNode(rec, rfRef.current.screenToFlowPosition({ x: e.clientX, y: e.clientY }));
+        if (rec) addCustomNode(rec, position);
         return;
       }
       const def = NODE_DEFINITIONS.find((d) => d.type === nodeType);
-      if (!def || !rfRef.current) return;
-      const position = rfRef.current.screenToFlowPosition({ x: e.clientX, y: e.clientY });
+      if (!def) return;
       setNodes((nds) => [...nds, makeNode(def, position)]);
     },
     [setNodes, customNodes, addCustomNode]
   );
+  usePaletteDrop(canvasWrapRef, dropNode);
 
   // ── Select ────────────────────────────────────────────────────────────
   const onNodeClick  = useCallback((_: React.MouseEvent, node: Node) => setSelectedNodeId(node.id), []);
@@ -1698,7 +1695,7 @@ Keine Floskeln, nur Fakten.`;
           onDeleteCustom={deleteCustomNode}
         />
 
-        {/* Canvas — onDrop/onDragOver on <ReactFlow> directly (v12 requirement) */}
+        {/* Canvas — Bausteine kommen ueber usePaletteDrop (Pointer-Ziehen) */}
         <div ref={canvasWrapRef} style={{ flex: 1, position: "relative", minWidth: 0 }}>
           <ReactFlow
             nodes={shownNodes}
@@ -1710,8 +1707,6 @@ Keine Floskeln, nur Fakten.`;
             onPaneClick={onPaneClick}
             onInit={(inst) => { rfRef.current = inst; }}
             nodeTypes={nodeTypes}
-            onDrop={onDrop}
-            onDragOver={onDragOver}
             fitView
             minZoom={0.05}
             maxZoom={2}

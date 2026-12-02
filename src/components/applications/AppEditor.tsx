@@ -7,10 +7,16 @@ import {
   type Connection, type Edge, type EdgeChange, type Node, type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
-import { ArrowLeft, Check, Copy, Download, Loader2, Play, Redo2, Undo2 } from 'lucide-react';
+import {
+  ArrowLeft, Check, ClipboardPaste, Code2, Copy, CopyPlus, Download, FlaskConical, Loader2, Maximize, MousePointer2,
+  Network, Play, Plus, Redo2, Scissors, Trash2, Undo2, Unlink, Workflow,
+} from 'lucide-react';
+import { useContextMenuActions, type ContextMenuAction } from '../../ui/contextMenuRegistry';
+import { startPaletteDrag, usePaletteDrop } from '../ui/paletteDrag';
+import { autoLayout, copyNodes, deleteEdge, deleteNodes, disconnectNode, pasteNodes, type Clip } from './appEdit';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
-  NODE_GROUP, PALETTE, isInput, isOutput, newId, newNode, validateApp,
+  NODE_GROUP, PALETTE, isBatchInput, isInput, isOutput, newId, newNode, validateApp,
   type AppDoc, type AppEdge, type Handle as HandleId, type NodeType,
 } from './appModel';
 import { exportFiles } from './appCodegen';
@@ -21,7 +27,15 @@ import AppRunPanel, { type LiveState } from './AppRunPanel';
 import AppExportDialog from './AppExportDialog';
 
 const nodeTypes = { app: AppNodeView };
-const DND = 'application/ft-app-node';
+const PALETTE_PREFIX = 'app-node:';
+
+/** Ablage fuer Kopieren/Einfuegen, gilt ueber Applications hinweg */
+let clipboard: Clip | null = null;
+
+const isTyping = (el: EventTarget | null) => {
+  const h = el as HTMLElement | null;
+  return !!h && (h.tagName === 'INPUT' || h.tagName === 'TEXTAREA' || h.tagName === 'SELECT' || h.isContentEditable);
+};
 
 function CodeView({ doc }: { doc: AppDoc }) {
   const { t } = useLanguage();
@@ -51,7 +65,11 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
   const { t } = useLanguage();
   const rf = useReactFlow();
   const [doc, setDoc] = useState<AppDoc>(initial);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selIds, setSelIds] = useState<string[]>([]);
+  const selectedId = selIds.length ? selIds[selIds.length - 1] : null;
+  const setSelectedId = useCallback((id: string | null) => setSelIds(id ? [id] : []), []);
+  const [runReq, setRunReq] = useState<{ n: number; max?: number }>({ n: 0 });
+  const flowWrap = useRef<HTMLDivElement | null>(null);
   const [view, setView] = useState<'build' | 'code'>('build');
   const [runOpen, setRunOpen] = useState(false);
   const [exportOpen, setExportOpen] = useState(false);
@@ -122,17 +140,13 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
     setHistoryTick(x => x + 1);
     commit({ ...next, last_run: docRef.current.last_run });
   }, [commit]);
+  // Tastenkuerzel: die Funktionen kommen frisch aus keyRef, der Listener bleibt derselbe
+  const keyRef = useRef<(e: KeyboardEvent) => void>(() => {});
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (!(e.metaKey || e.ctrlKey) || e.key.toLowerCase() !== 'z') return;
-      const el = e.target as HTMLElement | null;
-      if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable)) return;
-      e.preventDefault();
-      if (e.shiftKey) redo(); else undo();
-    };
+    const onKey = (e: KeyboardEvent) => keyRef.current(e);
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [undo, redo]);
+  }, []);
   useEffect(() => () => { void flush(); }, [flush]);
 
   // ── Flaeche: Knoten behalten Groesse/Auswahl, Inhalte kommen aus doc ──
@@ -141,9 +155,9 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
     setRfNodes(prev => doc.nodes.map(n => {
       const p = prev.find(x => x.id === n.id);
       const data: NodeData = { node: n, state: live?.states[n.key] ?? null, preview: live?.previews[n.key] ?? null, issue: issueNodes.has(n.id) };
-      return { ...(p ?? {}), id: n.id, type: 'app', position: p?.dragging ? p.position : { x: n.x, y: n.y }, data, selected: n.id === selectedId };
+      return { ...(p ?? {}), id: n.id, type: 'app', position: p?.dragging ? p.position : { x: n.x, y: n.y }, data, selected: selIds.includes(n.id) };
     }));
-  }, [doc.nodes, live, issueNodes, selectedId]);
+  }, [doc.nodes, live, issueNodes, selIds]);
 
   const rfEdges: Edge[] = useMemo(() => doc.edges.map(e => {
     const color = e.sourceHandle === 'yes' ? 'var(--ft-ok)' : e.sourceHandle === 'no' ? 'var(--ft-warn)' : 'var(--ft-line-strong)';
@@ -162,9 +176,11 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
     const removed = changes.filter(c => c.type === 'remove').map(c => (c as { id: string }).id);
     const sel = changes.filter(c => c.type === 'select') as { id: string; selected: boolean }[];
     if (sel.length) {
-      const on = sel.find(s => s.selected);
-      if (on) setSelectedId(on.id);
-      else if (sel.some(s => s.id === selectedId)) setSelectedId(null);
+      setSelIds(prev => {
+        let next = prev.filter(id => !sel.some(x => x.id === id && !x.selected));
+        for (const x of sel) if (x.selected && !next.includes(x.id)) next = [...next, x.id];
+        return next;
+      });
     }
     if (moved.length || removed.length) {
       update(d => ({
@@ -175,9 +191,9 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
         }),
         edges: d.edges.filter(e => !removed.includes(e.source) && !removed.includes(e.target)),
       }));
-      if (removed.includes(selectedId ?? '')) setSelectedId(null);
+      if (removed.length) setSelIds(prev => prev.filter(id => !removed.includes(id)));
     }
-  }, [update, selectedId]);
+  }, [update]);
 
   const onEdgesChange = useCallback((changes: EdgeChange[]) => {
     const removed = changes.filter(c => c.type === 'remove').map(c => (c as { id: string }).id);
@@ -200,9 +216,9 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
   }, [update, canConnect]);
 
   /** Baustein hinzufuegen: frei an `pos` oder unter den ausgewaehlten, dann verbunden */
-  const addNode = useCallback((type: NodeType, pos?: { x: number; y: number }) => {
-    const d = doc;
-    const sel = d.nodes.find(n => n.id === selectedId) ?? null;
+  const addNode = useCallback((type: NodeType, pos?: { x: number; y: number }, fromId?: string) => {
+    const d = docRef.current;
+    const sel = d.nodes.find(n => n.id === (fromId ?? selectedId)) ?? null;
     let x = 0, y = 0;
     if (pos) { x = pos.x; y = pos.y; }
     else if (sel) {
@@ -220,12 +236,61 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
     }
     update({ ...d, nodes: [...d.nodes, node], edges });
     setSelectedId(node.id);
-  }, [doc, update, selectedId, t]);
+  }, [update, selectedId, setSelectedId, t]);
 
   const deleteNode = useCallback((id: string) => {
-    update(d => ({ ...d, nodes: d.nodes.filter(n => n.id !== id), edges: d.edges.filter(e => e.source !== id && e.target !== id) }));
-    setSelectedId(null);
+    update(d => deleteNodes(d, [id]));
+    setSelIds(prev => prev.filter(x => x !== id));
   }, [update]);
+
+  // ── Bearbeiten: Kopieren, Einfuegen, Duplizieren, Anordnen ──
+  const fit = useCallback(() => rf.fitView({ padding: 0.25, maxZoom: 1, duration: 200 }), [rf]);
+  const copyIds = useCallback((ids: string[], cut = false) => {
+    const c = copyNodes(docRef.current, ids);
+    if (!c) return false;
+    clipboard = c;
+    if (cut) { update(d => deleteNodes(d, ids)); setSelIds([]); }
+    return true;
+  }, [update]);
+  const pasteAt = useCallback((screen?: { x: number; y: number }) => {
+    if (!clipboard) return;
+    const at = screen ? rf.screenToFlowPosition(screen) : undefined;
+    const r = pasteNodes(docRef.current, clipboard, at ? { x: at.x - 110, y: at.y - 30 } : undefined);
+    update(r.doc);
+    setSelIds(r.ids);
+  }, [rf, update]);
+  const duplicate = useCallback((ids: string[]) => {
+    const c = copyNodes(docRef.current, ids);
+    if (!c) return;
+    const r = pasteNodes(docRef.current, c);
+    update(r.doc);
+    setSelIds(r.ids);
+  }, [update]);
+  const removeIds = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    update(d => deleteNodes(d, ids));
+    setSelIds([]);
+  }, [update]);
+  const arrange = useCallback(() => {
+    update(d => autoLayout(d));
+    window.setTimeout(fit, 80);
+  }, [update, fit]);
+  const insertAt = useCallback((type: NodeType, x: number, y: number) => {
+    const p = rf.screenToFlowPosition({ x, y });
+    addNode(type, { x: p.x - 110, y: p.y - 30 });
+  }, [rf, addNode]);
+  const startRun = useCallback((max?: number) => {
+    setView('build');
+    setRunOpen(true);
+    setRunReq(r => ({ n: r.n + 1, max }));
+  }, []);
+  const closeRun = useCallback(() => { setRunOpen(false); setLive(null); setRunReq({ n: 0 }); }, []);
+
+  // Bausteine aus der Leiste auf die Flaeche ziehen (Pointer statt HTML5-Drop, siehe paletteDrag.ts)
+  usePaletteDrop(flowWrap, useCallback((payload: string, x: number, y: number) => {
+    if (!payload.startsWith(PALETTE_PREFIX)) return;
+    insertAt(payload.slice(PALETTE_PREFIX.length) as NodeType, x, y);
+  }, [insertAt]));
 
   const didFit = useRef(false);
   useEffect(() => {
@@ -241,6 +306,97 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
     const id = window.setTimeout(() => rf.fitView({ padding: 0.25, maxZoom: 1, duration: 200 }), 60);
     return () => window.clearTimeout(id);
   }, [runOpen, rf]);
+
+  const hasBatch = doc.nodes.some(n => isBatchInput(n.type));
+
+  keyRef.current = (e: KeyboardEvent) => {
+    if (exportOpen || isTyping(e.target) || document.querySelector('[role="dialog"]')) return;
+    const meta = e.metaKey || e.ctrlKey;
+    const k = e.key.toLowerCase();
+    const textSelected = !!window.getSelection()?.toString();
+    const act = (fn: () => void) => { e.preventDefault(); fn(); };
+    if (meta && k === 'z') return act(() => (e.shiftKey ? redo() : undo()));
+    if (meta && k === 'y') return act(redo);
+    if (meta && k === 'enter') return act(() => startRun(e.shiftKey && hasBatch ? 3 : undefined));
+    if (meta && k === 'e') return act(() => { void flush(); setExportOpen(true); });
+    if (view !== 'build') return;
+    if (meta && k === 'c' && selIds.length && !textSelected) return act(() => { copyIds(selIds); });
+    if (meta && k === 'x' && selIds.length && !textSelected) return act(() => { copyIds(selIds, true); });
+    if (meta && k === 'v' && clipboard) return act(() => pasteAt());
+    if (meta && k === 'd' && selIds.length) return act(() => duplicate(selIds));
+    if (meta && k === 'a') return act(() => setSelIds(docRef.current.nodes.map(n => n.id)));
+    if (meta || e.altKey) return;
+    if (k === 'f') return act(fit);
+    if (k === 'l') return act(arrange);
+    if (k === 'escape' && selIds.length) return act(() => setSelIds([]));
+  };
+
+  // ── Rechtsklick-Menue ──
+  const nodeTypeItems = (types: NodeType[], pick: (type: NodeType) => void): ContextMenuAction[] => types.map(type => ({
+    id: `type-${type}`, label: t(`applications.node.${type.replace('.', '_')}`), icon: NODE_ICON[type], onSelect: () => pick(type),
+  }));
+  const allTypes = PALETTE.flatMap(g => g.types);
+  useContextMenuActions(ctx => {
+    const group = t('applications.menu.group');
+    const out: ContextMenuAction[] = [];
+    const nodeEl = ctx.target?.closest('.react-flow__node') as HTMLElement | null;
+    const edgeEl = ctx.target?.closest('.react-flow__edge') as HTMLElement | null;
+    const onCanvas = view === 'build' && !!ctx.target?.closest('.ft-app-flow');
+    const nodeId = nodeEl?.getAttribute('data-id') ?? null;
+    const edgeId = edgeEl?.getAttribute('data-id') ?? edgeEl?.getAttribute('data-testid')?.replace(/^rf__edge-/, '') ?? null;
+    const node = nodeId ? docRef.current.nodes.find(n => n.id === nodeId) ?? null : null;
+
+    if (node) {
+      const ids = selIds.includes(node.id) && selIds.length > 1 ? selIds : [node.id];
+      if (!selIds.includes(node.id)) setSelIds([node.id]);
+      const many = ids.length > 1;
+      const ng = many ? t('applications.menu.selection', { count: ids.length }) : node.label;
+      out.push(
+        { id: 'app-dup', group: ng, label: t('applications.menu.duplicate'), icon: CopyPlus, shortcut: '⌘D', onSelect: () => duplicate(ids) },
+        { id: 'app-copy', group: ng, label: t('applications.menu.copy'), icon: Copy, shortcut: '⌘C', onSelect: () => { copyIds(ids); } },
+        { id: 'app-cut', group: ng, label: t('applications.menu.cut'), icon: Scissors, shortcut: '⌘X', onSelect: () => { copyIds(ids, true); } },
+      );
+      if (!many && !isOutput(node.type)) {
+        out.push({
+          id: 'app-next', group: ng, label: t('applications.menu.addNext'), icon: Plus, onSelect: () => {},
+          submenu: nodeTypeItems(allTypes.filter(x => !isInput(x)), type => addNode(type, undefined, node.id)),
+        });
+      }
+      if (!many) {
+        out.push({
+          id: 'app-unlink', group: ng, label: t('applications.menu.disconnect'), icon: Unlink,
+          disabled: !docRef.current.edges.some(e => e.source === node.id || e.target === node.id),
+          onSelect: () => update(d => disconnectNode(d, node.id)),
+        });
+      }
+      out.push({ id: 'app-del', group: ng, label: t('applications.menu.delete'), icon: Trash2, danger: true, shortcut: '⌫', onSelect: () => removeIds(ids) });
+    } else if (edgeId && docRef.current.edges.some(e => e.id === edgeId)) {
+      out.push({ id: 'app-edge-del', group, label: t('applications.menu.deleteEdge'), icon: Unlink, danger: true, onSelect: () => update(d => deleteEdge(d, edgeId)) });
+    } else if (onCanvas && ctx.x !== undefined && ctx.y !== undefined) {
+      const x = ctx.x, y = ctx.y;
+      out.push(
+        { id: 'app-insert', group, label: t('applications.menu.insertHere'), icon: Plus, onSelect: () => {}, submenu: nodeTypeItems(allTypes, type => insertAt(type, x, y)) },
+        { id: 'app-paste', group, label: t('applications.menu.paste'), icon: ClipboardPaste, shortcut: '⌘V', disabled: !clipboard, onSelect: () => pasteAt({ x, y }) },
+        { id: 'app-all', group, label: t('applications.menu.selectAll'), icon: MousePointer2, shortcut: '⌘A', disabled: !docRef.current.nodes.length, onSelect: () => setSelIds(docRef.current.nodes.map(n => n.id)) },
+        { id: 'app-arrange', group, label: t('applications.menu.arrange'), icon: Network, shortcut: 'L', disabled: docRef.current.nodes.length < 2, onSelect: arrange },
+        { id: 'app-fit', group, label: t('applications.menu.fit'), icon: Maximize, shortcut: 'F', onSelect: fit },
+      );
+    }
+
+    out.push(
+      { id: 'app-run', group, label: t('applications.menu.run'), icon: Play, shortcut: '⌘↵', disabled: issues.some(i => i.level === 'error'), onSelect: () => startRun() },
+    );
+    if (hasBatch) out.push({ id: 'app-run3', group, label: t('applications.run.sample', { count: 3 }), icon: FlaskConical, shortcut: '⇧⌘↵', disabled: issues.some(i => i.level === 'error'), onSelect: () => startRun(3) });
+    out.push(
+      { id: 'app-undo', group, label: t('applications.menu.undo'), icon: Undo2, shortcut: '⌘Z', disabled: !undoStack.current.length, onSelect: undo },
+      { id: 'app-redo', group, label: t('applications.menu.redo'), icon: Redo2, shortcut: '⇧⌘Z', disabled: !redoStack.current.length, onSelect: redo },
+      view === 'build'
+        ? { id: 'app-code', group, label: t('applications.menu.showCode'), icon: Code2, onSelect: () => setView('code') }
+        : { id: 'app-build', group, label: t('applications.menu.showCanvas'), icon: Workflow, onSelect: () => setView('build') },
+      { id: 'app-export', group, label: t('applications.menu.export'), icon: Download, shortcut: '⌘E', onSelect: () => { void flush(); setExportOpen(true); } },
+    );
+    return out;
+  });
 
   const selected = doc.nodes.find(n => n.id === selectedId) ?? null;
   const errors = issues.filter(i => i.level === 'error').length;
@@ -272,7 +428,7 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
           <button onClick={() => setView('build')} className={`ft-seg-item ${view === 'build' ? 'is-active' : ''}`}>{t('applications.editor.build')}</button>
           <button onClick={() => setView('code')} className={`ft-seg-item ${view === 'code' ? 'is-active' : ''}`} data-testid="app-view-code">{t('applications.editor.code')}</button>
         </div>
-        <button onClick={() => setRunOpen(o => !o)} className={`ft-btn ft-btn-ghost ${runOpen ? 'is-active' : ''}`} data-testid="app-open-run"><Play className="w-3.5 h-3.5" />{t('applications.editor.run')}</button>
+        <button onClick={() => (runOpen ? closeRun() : setRunOpen(true))} className={`ft-btn ft-btn-ghost ${runOpen ? 'is-active' : ''}`} data-testid="app-open-run"><Play className="w-3.5 h-3.5" />{t('applications.editor.run')}</button>
         <button onClick={() => { void flush(); setExportOpen(true); }} className="ft-btn ft-btn-primary" data-testid="app-open-export"><Download className="w-3.5 h-3.5" />{t('applications.editor.export')}</button>
       </div>
 
@@ -286,8 +442,8 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
                 {g.types.map(type => {
                   const Icon = NODE_ICON[type];
                   return (
-                    <button key={type} type="button" draggable
-                      onDragStart={e => { e.dataTransfer.setData(DND, type); e.dataTransfer.effectAllowed = 'move'; }}
+                    <button key={type} type="button"
+                      onPointerDown={e => startPaletteDrag(e, PALETTE_PREFIX + type, t(`applications.node.${type.replace(".", "_")}`), GROUP_TINT[NODE_GROUP[type]])}
                       onClick={() => addNode(type)}
                       title={t(`applications.nodeHint.${type.replace(".", "_")}`)}
                       data-testid={`app-palette-${type}`}
@@ -303,7 +459,7 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
           </aside>
 
           {/* Flaeche oder Code */}
-          <div className="relative min-h-0 min-w-0">
+          <div className="relative min-h-0 min-w-0" ref={flowWrap}>
             {view === 'code' ? <CodeView doc={doc} /> : (
               <ReactFlow
                 nodes={rfNodes}
@@ -313,14 +469,8 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
                 onEdgesChange={onEdgesChange}
                 onConnect={onConnect}
                 onPaneClick={() => setSelectedId(null)}
-                onDragOver={e => { e.preventDefault(); e.dataTransfer.dropEffect = 'move'; }}
-                onDrop={e => {
-                  e.preventDefault();
-                  const type = e.dataTransfer.getData(DND) as NodeType;
-                  if (!type) return;
-                  const p = rf.screenToFlowPosition({ x: e.clientX, y: e.clientY });
-                  addNode(type, { x: p.x - 110, y: p.y - 30 });
-                }}
+                multiSelectionKeyCode={['Meta', 'Shift']}
+                selectionKeyCode="Shift"
                 deleteKeyCode={['Backspace', 'Delete']}
                 proOptions={{ hideAttribution: true }}
                 minZoom={0.3}
@@ -351,7 +501,8 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
               issues={issues}
               runtime={runtime}
               onLive={setLive}
-              onClose={() => { setRunOpen(false); setLive(null); }}
+              onClose={closeRun}
+              runRequest={runReq}
               onFinished={s => commit({ ...docRef.current, last_run: { at: Date.now(), items: s.done, errors: s.errors } })}
             />
           </div>

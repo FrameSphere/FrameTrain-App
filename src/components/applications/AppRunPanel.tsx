@@ -1,7 +1,7 @@
 // Testlauf: Eingaben angeben, ausfuehren, Ergebnisse je Durchgang ansehen.
 // Der Zustand des laufenden Durchgangs geht an die Flaeche (onLive).
 
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import { AlertTriangle, ChevronDown, ChevronRight, FolderOpen, Loader2, Play, Square, X } from 'lucide-react';
@@ -68,7 +68,9 @@ function ItemRow({ item, keys }: { item: ItemResult; keys: { key: string; label:
   );
 }
 
-export default function AppRunPanel({ doc, issues, runtime, onLive, onClose, onFinished }: {
+export default function AppRunPanel({ doc, issues, runtime, onLive, onClose, onFinished, runRequest }: {
+  /** Startwunsch von aussen (Tastenkuerzel, Rechtsklick-Menue); n zaehlt hoch */
+  runRequest?: { n: number; max?: number };
   doc: AppDoc;
   issues: Issue[];
   runtime: AppRuntime;
@@ -120,6 +122,14 @@ export default function AppRunPanel({ doc, issues, runtime, onLive, onClose, onF
     onLive({ states: {}, previews: live.previews });
     onFinished(s);
   };
+
+  const handledRun = useRef(0);
+  useEffect(() => {
+    if (!runRequest || runRequest.n === handledRun.current) return;
+    handledRun.current = runRequest.n;
+    if (!running && !blocked) void start(runRequest.max);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [runRequest?.n]);
 
   const keys = order.map(n => ({ key: n.key, label: n.label, type: n.type as string }));
   const pct = progress && progress.total ? Math.round((progress.done / progress.total) * 100) : 0;
