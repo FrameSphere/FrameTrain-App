@@ -217,6 +217,10 @@
       "toSettings": "In den Einstellungen einrichten",
       "userPrompt": "Hier ist der aktuelle Stand meines Projekts:",
       "emptyAnswer": "Die KI hat keinen Text zurückgegeben."
+    },
+    "menu": {
+      "openTraining": "Training öffnen",
+      "showTraining": "Laufendes Training zeigen"
     }
   },
   "login": {
@@ -895,6 +899,14 @@
       "nameLabel": "Name",
       "create": "Modell anlegen",
       "creating": "Wird angelegt..."
+    },
+    "menu": {
+      "train": "Trainieren",
+      "datasets": "Datensätze",
+      "test": "Testen",
+      "host": "Hosten",
+      "revealInFinder": "Im Finder zeigen",
+      "changePlugin": "Plugin ändern"
     }
   },
   "diffViewer": {
@@ -1800,6 +1812,19 @@
         "loading": "Laden…",
         "empty": "Keine Einträge vorhanden."
       }
+    },
+    "menu": {
+      "nodesSelected": "{count} Bausteine",
+      "duplicate": "Duplizieren",
+      "copy": "Kopieren",
+      "cut": "Ausschneiden",
+      "disconnect": "Verbindungen lösen",
+      "delete": "Löschen",
+      "pasteHere": "Hier einfügen",
+      "undo": "Rückgängig",
+      "redo": "Wiederholen",
+      "fit": "Alles zeigen",
+      "nodeGroup": "Baustein"
     }
   },
   "synapseAI": {
@@ -1952,6 +1977,14 @@
       "hfSuccess": "Auf HuggingFace hochgeladen",
       "hfSuccessDetail": "Das Modell ist jetzt unter {url} verfügbar.",
       "hfFailed": "HuggingFace-Upload fehlgeschlagen"
+    },
+    "menu": {
+      "rename": "Umbenennen",
+      "export": "Exportieren",
+      "analysis": "Analyse öffnen",
+      "test": "Testen",
+      "host": "Hosten",
+      "revealInFinder": "Im Finder zeigen"
     }
   },
   "updateChecker": {
@@ -2430,6 +2463,10 @@
       "device": "Gerät (auto, cpu, mps, cuda)",
       "target_column": "Zielspalte (leer = label/target oder letzte Spalte)",
       "hidden_layers": "Verdeckte Schichten (z. B. 128,64)"
+    },
+    "menu": {
+      "stop": "Training stoppen",
+      "stopConfirm": "Das laufende Training jetzt stoppen?"
     }
   },
   "analysisPanel": {
@@ -2658,7 +2695,10 @@
       }
     },
     "exportFilePrefix": "trainingsanalyse",
-    "exportSavedTitle": "Analyse exportiert"
+    "exportSavedTitle": "Analyse exportiert",
+    "menu": {
+      "templates": "Vorlagen"
+    }
   },
   "datasetUpload": {
     "title": "Datasets",
@@ -3202,7 +3242,10 @@
       "generatedAudio": "Erzeugtes Audio",
       "referenceAudio": "Aufnahme aus dem Dataset"
     },
-    "noObjects": "Keine Objekte"
+    "noObjects": "Keine Objekte",
+    "menu": {
+      "unload": "Modell entladen"
+    }
   },
   "openLibrary": {
     "title": "Open Script Library",
@@ -3535,7 +3578,12 @@
     "copied": "Kopiert",
     "askCoach": "Mit AI Coach besprechen",
     "openCoach": "AI Coach öffnen",
-    "goto": "Gehe zu …"
+    "goto": "Gehe zu …",
+    "shortcuts": "Tastenkürzel",
+    "shortcutsGlobal": "Überall",
+    "shortcutsPage": "Diese Seite",
+    "shortcutsNone": "Diese Seite hat keine eigenen Kürzel.",
+    "closeKey": "Schließen"
   },
   "common": {
     "loading": "Wird geladen...",
@@ -4857,6 +4905,10 @@
       "inputSources": "der Wechsel der Eingabequelle",
       "inputLanguage": "der Wechsel der Eingabesprache",
       "office": "Microsoft Office"
+    },
+    "menu": {
+      "openQuickChat": "Schnell-Chat öffnen",
+      "quickSettings": "Kurzbefehle einstellen"
     }
   },
   "plugins": {

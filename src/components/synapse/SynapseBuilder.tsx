@@ -18,7 +18,11 @@ import {
 import "@xyflow/react/dist/style.css";
 import { invoke } from "@tauri-apps/api/core";
 import { listen } from "@tauri-apps/api/event";
-import { Save as SaveIcon, Sparkles as SparklesIcon, FolderOpen as LibraryIcon, Trash2 as TrashIcon } from "lucide-react";
+import {
+  Save as SaveIcon, Sparkles as SparklesIcon, FolderOpen as LibraryIcon, Trash2 as TrashIcon,
+  CopyPlus, Copy, Scissors, Unlink, ClipboardPaste, Undo2, Redo2, Network as ArrangeIcon, Maximize,
+} from "lucide-react";
+import type { ContextMenuAction } from "../../ui/contextMenuRegistry";
 import { useContextMenuActions } from "../../ui/contextMenuRegistry";
 
 import { NodeLibrary } from "./NodeLibrary";
@@ -1185,11 +1189,118 @@ const SynapseBuilderInner: React.FC<SynapseBuilderProps> = ({ userId }) => {
     if (layoutAnimRef.current !== null) cancelAnimationFrame(layoutAnimRef.current);
   }, []);
 
+  // ── Bausteine duplizieren, kopieren, einfuegen (wie im Applications-Editor) ─
+  // Gilt fuer die markierten Bausteine (Umschalt + Ziehen) oder den einen
+  // angeklickten. Die Zwischenablage ist app-intern; Verbindungen zwischen den
+  // kopierten Bausteinen kommen mit, Verbindungen nach aussen nicht.
+  const synClipboardRef = useRef<{ nodes: Node[]; edges: Edge[] } | null>(null);
+  const [hasSynClipboard, setHasSynClipboard] = useState(false);
+
+  const nodeTargets = useCallback((id?: string | null): string[] => {
+    const sel = nodes.filter((n) => n.selected).map((n) => n.id);
+    if (id) return sel.length > 1 && sel.includes(id) ? sel : [id];
+    if (sel.length) return sel;
+    return selectedNodeId ? [selectedNodeId] : [];
+  }, [nodes, selectedNodeId]);
+
+  const snapshotNodes = useCallback((ids: string[]) => {
+    const set = new Set(ids);
+    return {
+      nodes: nodes.filter((n) => set.has(n.id)).map((n) => {
+        const data = n.data as Record<string, unknown>;
+        return { ...n, data: { ...data, params: { ...((data.params as object) ?? {}) } } };
+      }),
+      edges: edges.filter((e) => set.has(e.source) && set.has(e.target)).map((e) => ({ ...e })),
+    };
+  }, [nodes, edges]);
+
+  const pasteNodes = useCallback((src: { nodes: Node[]; edges: Edge[] }, at: { x: number; y: number } | null) => {
+    if (!src.nodes.length) return;
+    const minX = Math.min(...src.nodes.map((n) => n.position.x));
+    const minY = Math.min(...src.nodes.map((n) => n.position.y));
+    const dx = at ? at.x - minX : 40;
+    const dy = at ? at.y - minY : 40;
+    const stamp = Date.now();
+    const idMap = new Map<string, string>();
+    const added = src.nodes.map((n, i) => {
+      const typ = ((n.data as { _def?: { type?: string } })._def?.type) ?? n.id.replace(/-\d+(-\d+)?$/, "");
+      const id = `${typ}-${stamp}-${i}`;
+      idMap.set(n.id, id);
+      return { ...n, id, selected: true, position: { x: n.position.x + dx, y: n.position.y + dy } };
+    });
+    const links = src.edges.map((e) => {
+      const source = idMap.get(e.source)!;
+      const target = idMap.get(e.target)!;
+      return { ...e, id: `${source}-${target}-${e.targetHandle ?? ""}`, source, target, selected: false };
+    });
+    setNodes((ns) => [...ns.map((n) => (n.selected ? { ...n, selected: false } : n)), ...added]);
+    setEdges((es) => [...es, ...links]);
+    setSelectedNodeId(added[0].id);
+  }, [setNodes, setEdges]);
+
+  const removeNodes = useCallback((ids: string[]) => {
+    if (!ids.length) return;
+    const set = new Set(ids);
+    setNodes((ns) => ns.filter((n) => !set.has(n.id)));
+    setEdges((es) => es.filter((e) => !set.has(e.source) && !set.has(e.target)));
+    setSelectedNodeId(null);
+  }, [setNodes, setEdges]);
+
+  const duplicateNodes = useCallback((ids: string[]) => pasteNodes(snapshotNodes(ids), null), [pasteNodes, snapshotNodes]);
+  const copyNodes = useCallback((ids: string[], cut = false) => {
+    if (!ids.length) return;
+    synClipboardRef.current = snapshotNodes(ids);
+    setHasSynClipboard(true);
+    if (cut) removeNodes(ids);
+  }, [snapshotNodes, removeNodes]);
+  const unlinkNodes = useCallback((ids: string[]) => {
+    const set = new Set(ids);
+    setEdges((es) => es.filter((e) => !set.has(e.source) && !set.has(e.target)));
+  }, [setEdges]);
+  const fitAll = useCallback(() => rfRef.current?.fitView({ duration: 400, padding: 0.18, maxZoom: 1.1 }), []);
+
   // ── Rechtsklick-Menü: Synapse-Aktionen ────────────────────────────────────
-  useContextMenuActions(() => [
+  useContextMenuActions(({ target, x, y, forHelp }) => {
+    const out: ContextMenuAction[] = [];
+    const nodeId = target?.closest('.react-flow__node')?.getAttribute('data-id') ?? null;
+    const imCanvas = forHelp || !!target?.closest('.react-flow');
+    const node = nodeId ? nodes.find((n) => n.id === nodeId) : undefined;
+    if (node || forHelp) {
+      const ids = node ? nodeTargets(node.id) : nodeTargets();
+      const ng = !node
+        ? t('synapse.menu.nodeGroup')
+        : ids.length > 1
+          ? t('synapse.menu.nodesSelected', { count: ids.length })
+          : String((node.data as { label?: string }).label ?? node.id);
+      out.push(
+        { id: 'syn-dup', group: ng, label: t('synapse.menu.duplicate'), icon: CopyPlus, shortcut: '⌘D', onSelect: () => duplicateNodes(ids) },
+        { id: 'syn-copy', group: ng, label: t('synapse.menu.copy'), icon: Copy, shortcut: '⌘C', onSelect: () => copyNodes(ids) },
+        { id: 'syn-cut', group: ng, label: t('synapse.menu.cut'), icon: Scissors, shortcut: '⌘X', onSelect: () => copyNodes(ids, true) },
+        { id: 'syn-unlink', group: ng, label: t('synapse.menu.disconnect'), icon: Unlink,
+          disabled: !edges.some((e) => ids.includes(e.source) || ids.includes(e.target)), onSelect: () => unlinkNodes(ids) },
+        { id: 'syn-del', group: ng, label: t('synapse.menu.delete'), icon: TrashIcon, shortcut: '⌫', danger: true, onSelect: () => removeNodes(ids) },
+      );
+    }
+    if (imCanvas && (!node || forHelp)) {
+      const at = x !== undefined && y !== undefined && rfRef.current ? rfRef.current.screenToFlowPosition({ x, y }) : null;
+      out.push(
+        { id: 'syn-paste', group: 'Synapse', label: t('synapse.menu.pasteHere'), icon: ClipboardPaste, shortcut: '⌘V',
+          disabled: !hasSynClipboard, onSelect: () => { if (synClipboardRef.current) pasteNodes(synClipboardRef.current, at); } },
+        { id: 'syn-undo', group: 'Synapse', label: t('synapse.menu.undo'), icon: Undo2, shortcut: '⌘Z', onSelect: () => stepHistory("undo") },
+        { id: 'syn-redo', group: 'Synapse', label: t('synapse.menu.redo'), icon: Redo2, shortcut: '⇧⌘Z', onSelect: () => stepHistory("redo") },
+        { id: 'syn-arrange', group: 'Synapse', label: t('synapseBuilder.autoLayout'), icon: ArrangeIcon, shortcut: 'L',
+          disabled: nodes.length < 2, onSelect: handleAutoLayout },
+        { id: 'syn-fit', group: 'Synapse', label: t('synapse.menu.fit'), icon: Maximize, shortcut: 'F',
+          disabled: nodes.length === 0, onSelect: fitAll },
+      );
+    }
+    return [...out, ...synapseGeneral()];
+  });
+
+  const synapseGeneral = (): ContextMenuAction[] => [
     {
       id: 'synapse-save', group: 'Synapse',
-      label: t('synapseBuilder.saveButton'), icon: SaveIcon,
+      label: t('synapseBuilder.saveButton'), icon: SaveIcon, shortcut: '⌘S',
       disabled: nodes.length === 0,
       onSelect: () => handleSaveToModelLibrary(),
     },
@@ -1205,11 +1316,11 @@ const SynapseBuilderInner: React.FC<SynapseBuilderProps> = ({ userId }) => {
     },
     {
       id: 'synapse-clear', group: 'Synapse',
-      label: t('synapse.contextClear'), icon: TrashIcon,
+      label: t('synapse.contextClear'), icon: TrashIcon, danger: true,
       disabled: nodes.length === 0 && edges.length === 0,
       onSelect: () => requestClear(),
     },
-  ]);
+  ];
 
   const handleStopTraining = useCallback(() => {
     cancelRef.current = true;
@@ -1530,19 +1641,30 @@ Keine Floskeln, nur Fakten.`;
         stepHistory(e.shiftKey ? "redo" : "undo");
         return;
       }
-      if (
-        (e.key === "Delete" || e.key === "Backspace") &&
-        selectedNodeId &&
-        !(e.target as HTMLElement).closest("input,textarea,select")
-      ) {
-        setNodes((nds) => nds.filter((n) => n.id !== selectedNodeId));
-        setEdges((eds) =>
-          eds.filter((ed) => ed.source !== selectedNodeId && ed.target !== selectedNodeId)
-        );
-        setSelectedNodeId(null);
+      const imFeld = !!(e.target as HTMLElement).closest("input,textarea,select,[contenteditable='true']");
+      if (imFeld) return;
+      const mod = e.metaKey || e.ctrlKey;
+      const k = e.key.toLowerCase();
+      if (mod && !e.shiftKey && !e.altKey) {
+        // ⌘C nur ohne markierten Text — sonst bleibt das normale Kopieren
+        if (k === "c" && window.getSelection()?.toString()) return;
+        const ids = nodeTargets();
+        if (k === "d" && ids.length) { e.preventDefault(); duplicateNodes(ids); return; }
+        if (k === "c" && ids.length) { e.preventDefault(); copyNodes(ids); return; }
+        if (k === "x" && ids.length) { e.preventDefault(); copyNodes(ids, true); return; }
+        if (k === "v" && synClipboardRef.current) { e.preventDefault(); pasteNodes(synClipboardRef.current, null); return; }
+        return;
       }
+      if (mod || e.altKey) return;
+      if (e.key === "Delete" || e.key === "Backspace") {
+        const ids = nodeTargets();
+        if (ids.length) { e.preventDefault(); removeNodes(ids); }
+        return;
+      }
+      if (k === "l" && nodes.length > 1) { e.preventDefault(); handleAutoLayout(); return; }
+      if (k === "f" && nodes.length > 0) { e.preventDefault(); fitAll(); return; }
     },
-    [stepHistory, selectedNodeId, setNodes, setEdges, handleSaveToModelLibrary]
+    [stepHistory, nodes.length, nodeTargets, duplicateNodes, copyNodes, pasteNodes, removeNodes, handleAutoLayout, fitAll, handleSaveToModelLibrary]
   );
 
   // ─── Render ─────────────────────────────────────────────────────────────

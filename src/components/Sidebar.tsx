@@ -17,6 +17,7 @@ import {
 } from 'lucide-react';
 import type { TeamInfo } from '../team/team';
 import { useLanguage } from '../contexts/LanguageContext';
+import { navShortcut } from '../ui/appShortcuts';
 import { useTrainingContext } from '../contexts/TrainingContext';
 import BrandMark from './ui/BrandMark';
 
@@ -97,6 +98,7 @@ export default function Sidebar({ currentView, onViewChange, userEmail, memberNa
                 <button
                   key={item.id}
                   onClick={() => onViewChange(item.id)}
+                  title={navShortcut(item.id) ? `${item.label}  ${navShortcut(item.id)}` : undefined}
                   aria-current={active ? 'page' : undefined}
                   className={`ft-nav ${active ? 'is-active' : ''}`}
                 >
@@ -132,7 +134,7 @@ export default function Sidebar({ currentView, onViewChange, userEmail, memberNa
         <button
           onClick={() => onViewChange('settings')}
           aria-label={t('sidebar.settings')}
-          title={t('sidebar.settings')}
+          title={`${t('sidebar.settings')}  ⌘,`}
           aria-current={currentView === 'settings' ? 'page' : undefined}
           className={`ft-icon-btn ${currentView === 'settings' ? 'is-active' : ''}`}
         >

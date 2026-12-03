@@ -14,6 +14,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { usePageContext } from '../contexts/PageContext';
 import { useTrainingContext } from '../contexts/TrainingContext';
 import { navigateTo, setModelTargets } from '../ui/navigationEvents';
+import { useContextMenuActions } from '../ui/contextMenuRegistry';
 import { dateLocale } from '../utils/dateLocale';
 import { VIDEOS, youtubeWatchUrl } from '../utils/videos';
 import { detectPluginForModel, timeSeriesFamily } from '../plugins/registry';
@@ -282,6 +283,18 @@ export default function HomePanel({ userId }: HomePanelProps) {
   useEffect(() => {
     setModelTargets(new Map(allRows.map(r => [r.name.trim().toLowerCase(), { modelId: r.id, datasetId: r.data.id, versionId: r.test.versionId }])));
   }, [allRows]);
+
+  // Rechtsklick: neu laden und zum Training (laufend: dessen Anzeige)
+  useContextMenuActions(() => [
+    { id: 'home-refresh', group: t('sidebar.home'), label: t('common.refresh'), icon: RefreshCw,
+      onSelect: () => { void load(); } },
+    { id: 'home-training', group: t('sidebar.home'),
+      label: trainingState.currentJob ? t('home.menu.showTraining') : t('home.menu.openTraining'), icon: Play,
+      onSelect: () => {
+        if (trainingState.currentJob) { setShowDashboard(true); setIsDashMinimized(false); }
+        else navigateTo('training');
+      } },
+  ]);
 
   if (loading) {
     return (

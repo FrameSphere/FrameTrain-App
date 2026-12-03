@@ -162,7 +162,7 @@ export default function Dashboard({ userData, onLogout }: DashboardProps) {
       </main>
 
       {/* App-weites Rechtsklick-Menü (nativ in Eingabefeldern, custom sonst) */}
-      <AppContextMenu />
+      <AppContextMenu hasTeam={!!userData.team} />
       <AppWatcher />
 
       {/* Floating AI Coach */}

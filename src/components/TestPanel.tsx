@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useCallback } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Loader2, CheckCircle, AlertTriangle, Layers, Play, Code2, Ban } from 'lucide-react';
+import { Loader2, CheckCircle, AlertTriangle, Layers, Play, Code2, Ban, ArrowLeftRight } from 'lucide-react';
 import { detectPluginForModel, pickPreferredModelId } from '../plugins/registry';
 import type { ModelPlugin, DatasetInfo } from '../plugins/types';
 import DevTestPanel from './DevTestPanel';
@@ -11,6 +11,8 @@ import { useLanguage } from '../contexts/LanguageContext';
 import PackageCheckBanner from './PackageCheckBanner';
 import { pluginName, pluginDescription } from '../plugins/pluginText';
 import { takeModelFocus } from '../ui/navigationEvents';
+import { useContextMenuActions, type ContextMenuAction } from '../ui/contextMenuRegistry';
+import { usePageShortcuts } from '../ui/usePageShortcuts';
 
 // ── Types (analog zu TrainingPanel) ───────────────────────────────────────
 
@@ -250,6 +252,26 @@ export default function TestPanel({ userData }: { userData?: { userId: string; e
     if (!selectedModel || !detectedPlugin) return;
     setPanelState({ phase: 'ready', plugin: detectedPlugin });
   }, [selectedModel, detectedPlugin]);
+
+  // ── Rechtsklick-Menue und ⌘↵ ──────────────────────────────────────────
+  const kannStarten = mode === 'test' && panelState.phase !== 'ready'
+    && !!selectedModel && !!detectedPlugin && !!selectedVersionId;
+  useContextMenuActions(() => {
+    const g = t('sidebar.nav.tests');
+    const aktionen: ContextMenuAction[] = [];
+    if (mode === 'test' && panelState.phase === 'ready') {
+      aktionen.push({ id: 'ts-change', group: g, label: t('testPanel.changeModelButton'), icon: ArrowLeftRight,
+        onSelect: () => setPanelState({ phase: 'idle' }) });
+    } else if (mode === 'test') {
+      aktionen.push({ id: 'ts-start', group: g, label: t('testPanel.startButton'), icon: Play, shortcut: '⌘↵',
+        disabled: !kannStarten, onSelect: handleStartTest });
+    }
+    aktionen.push(mode === 'test'
+      ? { id: 'ts-dev', group: g, label: t('testPanel.modeDev'), icon: Code2, onSelect: () => setMode('dev') }
+      : { id: 'ts-engine', group: g, label: t('testPanel.modeEngine'), icon: Play, onSelect: () => setMode('test') });
+    return aktionen;
+  });
+  usePageShortcuts({ enter: kannStarten ? handleStartTest : undefined });
 
   // ── Render ──────────────────────────────────────────────────────────────
 

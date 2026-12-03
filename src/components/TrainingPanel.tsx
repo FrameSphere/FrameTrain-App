@@ -29,6 +29,7 @@ import { useTrainingContext } from '../contexts/TrainingContext';
 import { useLanguage, type Language } from '../contexts/LanguageContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 import { useContextMenuActions } from '../ui/contextMenuRegistry';
+import { usePageShortcuts } from '../ui/usePageShortcuts';
 import { openAICoach } from '../ai/aiCoachEvents';
 import { detectPluginForModel, pickPreferredModelId } from '../plugins/registry';
 import { checkDatasetCompat } from '../plugins/datasetCompat';
@@ -1638,7 +1639,7 @@ export default function TrainingPanel({ userData, onNavigateToAnalysis }: Traini
     const actions = [
       {
         id: 'train-start', group: t('sidebar.nav.training'),
-        label: t('trainingPanel.actions.startButton'), icon: Play,
+        label: t('trainingPanel.actions.startButton'), icon: Play, shortcut: '⌘↵',
         disabled: running || !selectedModelId || !selectedDatasetId,
         onSelect: () => { void handleStartTraining(); },
       },
@@ -1659,6 +1660,11 @@ export default function TrainingPanel({ userData, onNavigateToAnalysis }: Traini
       },
     ];
     if (running) {
+      actions.splice(1, 0, {
+        id: 'train-stop', group: t('sidebar.nav.training'),
+        label: t('trainingPanel.menu.stop'), icon: Square, shortcut: '⌘.', danger: true,
+        onSelect: () => stopNachRueckfrage(),
+      } as typeof actions[number]);
       actions.push({
         id: 'train-dashboard', group: t('sidebar.nav.training'),
         label: t('trainingPanel.progress.openDashboardButton'), icon: BarChart3,
@@ -1667,6 +1673,18 @@ export default function TrainingPanel({ userData, onNavigateToAnalysis }: Traini
     }
     return actions;
   });
+
+  // ⌘↵ startet (wie der Knopf), ⌘. stoppt nach Rueckfrage — ein versehentliches
+  // ⌘. soll kein stundenlanges Training beenden.
+  const stopNachRueckfrage = () => {
+    if (window.confirm(t('trainingPanel.menu.stopConfirm'))) void handleStopTraining();
+  };
+  const trainingLaeuft = currentJob?.status === 'running' || currentJob?.status === 'pending';
+  const dialogOffen = showAIAssistant || showTemplates || showHistory;
+  usePageShortcuts({
+    enter: mode === 'train' && !trainingLaeuft && selectedModelId && selectedDatasetId ? () => { void handleStartTraining(); } : undefined,
+    '.': trainingLaeuft ? stopNachRueckfrage : undefined,
+  }, !dialogOffen);
 
   const handleStopTraining = async () => {
     try {

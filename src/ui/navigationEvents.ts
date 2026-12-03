@@ -4,7 +4,8 @@
 export type AppView =
   | 'home'
   | 'models' | 'training' | 'dataset' | 'analysis'
-  | 'tests' | 'versions' | 'settings' | 'laboratory' | 'synapse' | 'studio' | 'hosting';
+  | 'tests' | 'versions' | 'settings' | 'laboratory' | 'synapse' | 'studio' | 'hosting'
+  | 'applications' | 'team';
 
 const EVENT_NAME = 'ft_navigate';
 

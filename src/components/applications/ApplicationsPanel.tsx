@@ -6,6 +6,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
 import { AudioLines, Copy, Eye, EyeOff, FileUp, FolderInput, FolderOpen, Plus, Split, Table, Trash2, Workflow, X, type LucideIcon } from 'lucide-react';
 import { useContextMenuActions, type ContextMenuAction } from '../../ui/contextMenuRegistry';
+import { usePageShortcuts } from '../../ui/usePageShortcuts';
 import { useLanguage } from '../../contexts/LanguageContext';
 import ModalPortal from '../ui/ModalPortal';
 import { useEscapeKey } from '../../hooks/useEscapeKey';
@@ -147,11 +148,12 @@ export default function ApplicationsPanel() {
       );
     }
     out.push(
-      { id: 'apps-new', group, label: t('applications.menu.newApp'), icon: Plus, onSelect: () => setCreating(true) },
+      { id: 'apps-new', group, label: t('applications.menu.newApp'), icon: Plus, shortcut: '⌘N', onSelect: () => setCreating(true) },
       { id: 'apps-import', group, label: t('applications.menu.import'), icon: FileUp, onSelect: () => { void importFile(); } },
     );
     return out;
   });
+  usePageShortcuts({ n: () => setCreating(true) }, !editing && !creating);
 
   if (editing) {
     return (

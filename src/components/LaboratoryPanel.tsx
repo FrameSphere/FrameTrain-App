@@ -11,7 +11,7 @@ import {
   Trash2, RotateCcw, Download, Eye, Sparkles, Terminal,
   ThumbsUp, ThumbsDown, Minus, TrendingUp, TrendingDown,
   ClipboardList, Save, FolderOpen, Bot, Send, Pencil,
-  Check, Wand2, Copy, Maximize2, Minimize2, Zap, Database, Boxes,
+  Check, Wand2, Copy, Maximize2, Minimize2, Zap, Database, Boxes, Square,
 } from 'lucide-react';
 import { detectPluginForModel, pickPreferredModelId } from '../plugins/registry';
 import { buildTaskSamples, folderLabel, labTaskFor, type ExpectedEntity, type MediaKind } from './labTaskSamples';
@@ -35,6 +35,7 @@ import OpenLibraryModal from './OpenLibraryModal';
 import { readUserDevScripts } from '../utils/devScriptStorage';
 import { devContextPrompt, useDevContext } from '../utils/devContext';
 import { useContextMenuActions } from '../ui/contextMenuRegistry';
+import { usePageShortcuts } from '../ui/usePageShortcuts';
 import { dateLocale } from '../utils/dateLocale';
 import { parseDelimitedRows } from './csvRows';
 import ModalPortal from './ui/ModalPortal';
@@ -1316,13 +1317,34 @@ export default function LaboratoryPanel({ userId }: { userId?: string }) {
     });
   }, [selectedVersionId]);
 
+  // Modell aus dem Speicher nehmen. Der Server meldet dabei keinen Status,
+  // deshalb wird die Anzeige hier selbst zurueckgesetzt.
+  const handleUnloadModel = useCallback(() => {
+    invoke('lab_stop_model_server').catch(() => {});
+    setServerStatus('idle');
+    serverStatusRef.current = 'idle';
+    setServerVersionId(null);
+    setServerInputKind(null);
+    setServerModality(null);
+  }, []);
+
+  usePageShortcuts({
+    l: selectedVersionId && serverStatus !== 'loading' ? handleLoadModel : undefined,
+  }, !showSessions);
+
   // ── Rechtsklick-Menü: Lab-Aktionen ────────────────────────────────────────
   useContextMenuActions(() => [
     {
       id: 'lab-load', group: t('sidebar.nav.laboratory'),
-      label: t('laboratoryPanel.setup.loadModelButton'), icon: Zap,
+      label: t('laboratoryPanel.setup.loadModelButton'), icon: Zap, shortcut: '⌘L',
       disabled: !selectedVersionId || serverStatus === 'loading',
       onSelect: () => handleLoadModel(),
+    },
+    {
+      id: 'lab-unload', group: t('sidebar.nav.laboratory'),
+      label: t('laboratoryPanel.menu.unload'), icon: Square,
+      disabled: serverStatus !== 'ready' && serverStatus !== 'loading',
+      onSelect: () => handleUnloadModel(),
     },
     {
       id: 'lab-engine', group: t('sidebar.nav.laboratory'),

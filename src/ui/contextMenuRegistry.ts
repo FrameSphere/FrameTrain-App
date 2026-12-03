@@ -34,6 +34,9 @@ export interface ContextMenuContext {
   /** Zeigerposition beim Rechtsklick (Bildschirmkoordinaten), etwa zum Einfuegen an dieser Stelle. */
   x?: number;
   y?: number;
+  /** Gesammelt fuer die Kuerzel-Uebersicht (⌘/): Seiten mit Aktionen je
+   *  Ziel (Baustein, Flaeche) liefern dann alle, damit jedes Kuerzel auftaucht. */
+  forHelp?: boolean;
 }
 
 type Provider = (ctx: ContextMenuContext) => ContextMenuAction[];

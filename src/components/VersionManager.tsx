@@ -28,7 +28,12 @@ import {
   Image,
   Archive,
   AlertCircle,
+  BarChart3,
+  FlaskConical,
+  Server,
 } from 'lucide-react';
+import { useContextMenuActions, type ContextMenuAction } from '../ui/contextMenuRegistry';
+import { navigateToModel, type AppView } from '../ui/navigationEvents';
 import { useTheme } from '../contexts/ThemeContext';
 import { useNotification } from '../contexts/NotificationContext';
 import { usePageContext } from '../contexts/PageContext';
@@ -488,6 +493,36 @@ function VersionsModal({
     }
   };
 
+  // Rechtsklick auf eine Version: dieselben Aktionen wie die Knoepfe der Karte
+  // plus die Wege in Analyse, Tests und Hosting mit genau dieser Version.
+  useContextMenuActions(({ target }) => {
+    if (showExportModal) return [];
+    const id = target?.closest('[data-version-id]')?.getAttribute('data-version-id');
+    const v = id ? versions.find(x => x.id === id) : undefined;
+    if (!v) return [];
+    const geheZu = (view: AppView) => () => navigateToModel(view, { modelId: model.id, versionId: v.id });
+    const aktionen: ContextMenuAction[] = [
+      { id: 'vm-rename', group: v.version_name, label: t('versionManager.menu.rename'), icon: Edit2,
+        onSelect: () => handleStartEdit(v) },
+      { id: 'vm-export', group: v.version_name, label: t('versionManager.menu.export'), icon: Download,
+        onSelect: () => handleExportClick(v) },
+      { id: 'vm-analysis', group: v.version_name, label: t('versionManager.menu.analysis'), icon: BarChart3,
+        onSelect: geheZu('analysis') },
+      { id: 'vm-test', group: v.version_name, label: t('versionManager.menu.test'), icon: FlaskConical,
+        onSelect: geheZu('tests') },
+      { id: 'vm-host', group: v.version_name, label: t('versionManager.menu.host'), icon: Server,
+        onSelect: geheZu('hosting') },
+      { id: 'vm-finder', group: v.version_name, label: t('versionManager.menu.revealInFinder'), icon: FolderOpen,
+        disabled: !v.path,
+        onSelect: () => { void invoke('open_path_in_finder', { path: v.path }).catch(() => {}); } },
+    ];
+    if (!v.is_root) {
+      aktionen.push({ id: 'vm-delete', group: v.version_name, label: t('common.delete'), icon: Trash2, danger: true,
+        onSelect: () => { void handleDelete(v.id, v.version_name); } });
+    }
+    return aktionen;
+  });
+
   // Sort: root first, then by version number desc
   const sortedVersions = [...versions].sort((a, b) => {
     if (a.is_root) return -1;
@@ -531,6 +566,7 @@ function VersionsModal({
             {sortedVersions.map((version) => (
               <div
                 key={version.id}
+                data-version-id={version.id}
                 className={`rounded-xl border transition-all overflow-hidden ${
                   version.is_root 
                     ? 'border-yellow-500/30 bg-yellow-500/5' 
@@ -1021,6 +1057,26 @@ export default function VersionManager() {
     }
   };
 
+  // Rechtsklick auf der Seite (nicht im Versionsfenster)
+  useContextMenuActions(({ target }) => {
+    if (showVersionsModal) return [];
+    const aktionen: ContextMenuAction[] = [];
+    const id = target?.closest('[data-model-id]')?.getAttribute('data-model-id');
+    const m = id ? models.find(x => x.id === id) : undefined;
+    if (m) {
+      aktionen.push(
+        { id: 'vm-show', group: m.name, label: t('versionManager.modelCard.showVersionsButton'), icon: GitBranch,
+          onSelect: () => { void handleShowVersions(m); } },
+        { id: 'vm-model-finder', group: m.name, label: t('versionManager.menu.revealInFinder'), icon: FolderOpen,
+          disabled: !m.root_path,
+          onSelect: () => { void invoke('open_path_in_finder', { path: m.root_path }).catch(() => {}); } },
+      );
+    }
+    aktionen.push({ id: 'vm-refresh', group: t('sidebar.nav.versions'), label: t('common.refresh'), icon: RefreshCw,
+      onSelect: () => { void loadModels(); } });
+    return aktionen;
+  });
+
   const handleShowVersions = async (model: ModelWithVersions) => {
     setSelectedModel(model);
     try {
@@ -1144,6 +1200,7 @@ export default function VersionManager() {
           {models.map((model) => (
             <div
               key={model.id}
+              data-model-id={model.id}
               className="bg-white/5 rounded-xl border border-white/10 p-5 hover:bg-white/[0.07] transition-all"
             >
               {/* Model Header */}

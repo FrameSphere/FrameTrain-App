@@ -6,7 +6,9 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import BrokenPackageNotice from '../BrokenPackageNotice';
 import { brokenPackageFromError } from '../usePackageInstall';
 import { invoke } from '@tauri-apps/api/core';
-import { Server, Plus, Play, Square, Trash2, Star, Loader2, AlertTriangle, Moon, MessageSquarePlus, Settings2, Zap, Plug } from 'lucide-react';
+import { Server, Plus, Play, Square, Trash2, Star, Loader2, AlertTriangle, Moon, MessageSquarePlus, Settings2, Zap, Plug, CheckSquare } from 'lucide-react';
+import { useContextMenuActions, type ContextMenuAction } from '../../ui/contextMenuRegistry';
+import { usePageShortcuts } from '../../ui/usePageShortcuts';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useTheme } from '../../contexts/ThemeContext';
 import HostModelDialog from './HostModelDialog';
@@ -37,7 +39,7 @@ export function StatusPill({ status, busy }: { status: HostStatus; busy?: boolea
 function HostCard({ h, active, onClick }: { h: HostInfo; active: boolean; onClick: () => void }) {
   const { t } = useLanguage();
   return (
-    <button type="button" onClick={onClick}
+    <button type="button" onClick={onClick} data-host-id={h.id}
       className={`w-full text-left rounded-xl border px-3 py-2.5 transition-colors ${active ? 'border-white/25 bg-white/10' : 'border-white/5 bg-white/[0.03] hover:bg-white/[0.06]'}`}>
       <div className="flex items-center justify-between gap-2">
         <span className="text-sm text-white truncate">{h.name}</span>
@@ -167,6 +169,39 @@ export default function HostingPanel() {
   const running = hosts.filter(h => h.status === 'ready');
   const ramGb = useMemo(() => running.reduce((s, h) => s + (h.size_gb ?? 0), 0), [running]);
   const shortcut = settings?.quick_enabled ? quickSummary(settings, t) : '';
+
+  // ── Rechtsklick-Menue und ⌘N ──
+  useContextMenuActions(({ target }) => {
+    if (dialog) return [];
+    const act = (cmd: string, args: Record<string, unknown>) => { void invoke(cmd, args).catch(e => console.error(`[Hosting] ${cmd}:`, e)); };
+    const aktionen: ContextMenuAction[] = [];
+    const id = target?.closest('[data-host-id]')?.getAttribute('data-host-id');
+    const h = id ? hosts.find(x => x.id === id) : undefined;
+    if (h) {
+      const geladen = h.status === 'ready' || h.status === 'loading';
+      aktionen.push(
+        geladen
+          ? { id: 'ho-stop', group: h.name, label: t('hosting.page.stop'), icon: Square, onSelect: () => act('hosting_stop', { id: h.id }) }
+          : { id: 'ho-load', group: h.name, label: t('hosting.page.load'), icon: Play,
+              onSelect: () => act('hosting_start', { versionId: h.id, modelId: h.model_id, name: h.name }) },
+        { id: 'ho-default', group: h.name, label: t('hosting.page.makeDefault'), icon: Star, disabled: h.is_default,
+          onSelect: () => act('hosting_update_model', { id: h.id, makeDefault: true }) },
+        { id: 'ho-autoload', group: h.name, label: t('hosting.page.autoload'), icon: h.autoload ? CheckSquare : Square,
+          onSelect: () => act('hosting_update_model', { id: h.id, autoload: !h.autoload }) },
+        { id: 'ho-remove', group: h.name, label: t('hosting.page.remove'), icon: Trash2, danger: true,
+          onSelect: () => { if (window.confirm(t('hosting.page.removeConfirm', { name: h.name }))) act('hosting_remove', { id: h.id }); } },
+      );
+    }
+    const g = t('sidebar.nav.hosting');
+    aktionen.push({ id: 'ho-add', group: g, label: t('hosting.page.add'), icon: Plus, shortcut: '⌘N', onSelect: () => setDialog(true) });
+    if (settings?.quick_enabled && hosts.length > 0) {
+      aktionen.push({ id: 'ho-quick', group: g, label: t('hosting.menu.openQuickChat'), icon: Zap,
+        onSelect: () => { void invoke('hosting_show_quickchat').catch(() => {}); } });
+    }
+    aktionen.push({ id: 'ho-settings', group: g, label: t('hosting.menu.quickSettings'), icon: Settings2, onSelect: openSettings });
+    return aktionen;
+  });
+  usePageShortcuts({ n: () => setDialog(true) }, !dialog);
 
   return (
     <div className="space-y-5">

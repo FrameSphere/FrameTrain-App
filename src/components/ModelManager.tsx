@@ -26,7 +26,14 @@ import {
   Heart,
   AlertTriangle,
   Plus,
+  Play,
+  Database,
+  FlaskConical,
+  Server,
 } from 'lucide-react';
+import { useContextMenuActions, type ContextMenuAction } from '../ui/contextMenuRegistry';
+import { usePageShortcuts } from '../ui/usePageShortcuts';
+import { navigateToModel, type AppView } from '../ui/navigationEvents';
 import { useTheme } from '../contexts/ThemeContext';
 import { useNotification } from '../contexts/NotificationContext';
 import { usePageContext } from '../contexts/PageContext';
@@ -54,6 +61,8 @@ interface ModelInfo {
   model_type: string | null;
   /** Beim Import von Hand zugeordnetes Plugin, falls die Erkennung nichts fand. */
   plugin_override?: string | null;
+  /** Ordner des Modells auf der Festplatte. */
+  local_path?: string;
 }
 
 interface HuggingFaceModel {
@@ -764,6 +773,39 @@ export default function ModelManager({ userId, userEmail }: { userId?: string; u
     };
   }, []);
 
+  // ── Rechtsklick-Menue und ⌘N ──
+  const modalOffen = showImportModal || !!deleteTarget || !!unknownModel;
+  useContextMenuActions(({ target }) => {
+    if (modalOffen) return [];
+    const aktionen: ContextMenuAction[] = [];
+    const id = target?.closest('[data-model-id]')?.getAttribute('data-model-id');
+    const m = id ? models.find(x => x.id === id) : undefined;
+    if (m) {
+      const geheZu = (view: AppView) => () => navigateToModel(view, { modelId: m.id });
+      aktionen.push(
+        { id: 'mm-train', group: m.name, label: t('modelManager.menu.train'), icon: Play, onSelect: geheZu('training') },
+        { id: 'mm-datasets', group: m.name, label: t('modelManager.menu.datasets'), icon: Database, onSelect: geheZu('dataset') },
+        { id: 'mm-test', group: m.name, label: t('modelManager.menu.test'), icon: FlaskConical, onSelect: geheZu('tests') },
+        { id: 'mm-host', group: m.name, label: t('modelManager.menu.host'), icon: Server, onSelect: geheZu('hosting') },
+        { id: 'mm-plugin', group: m.name, label: t('modelManager.menu.changePlugin'), icon: Puzzle,
+          onSelect: () => { setPluginDialogMode('change'); setUnknownModel(m); } },
+        { id: 'mm-finder', group: m.name, label: t('modelManager.menu.revealInFinder'), icon: FolderOpen,
+          disabled: !m.local_path,
+          onSelect: () => { if (m.local_path) void invoke('open_path_in_finder', { path: m.local_path }).catch(() => {}); } },
+        { id: 'mm-delete', group: m.name, label: t('common.delete'), icon: Trash2, danger: true,
+          onSelect: () => setDeleteTarget(m) },
+      );
+    }
+    aktionen.push(
+      { id: 'mm-import', group: t('sidebar.nav.models'), label: t('common.import'), icon: Upload, shortcut: '⌘N',
+        onSelect: () => setShowImportModal(true) },
+      { id: 'mm-refresh', group: t('sidebar.nav.models'), label: t('common.refresh'), icon: RefreshCw,
+        onSelect: () => { void loadModels(); } },
+    );
+    return aktionen;
+  });
+  usePageShortcuts({ n: () => setShowImportModal(true) }, !modalOffen);
+
   // ──────────────────────────────────────────
   // Load
   // ──────────────────────────────────────────
@@ -1104,7 +1146,7 @@ function ModelCard({ model, onDelete, onChangePlugin, gradientClass }: ModelCard
   const { t, language } = useLanguage();
 
   return (
-    <div className="rounded-2xl border border-white/10 bg-white/5 p-5 transition-all group flex flex-col gap-4">
+    <div data-model-id={model.id} className="rounded-2xl border border-white/10 bg-white/5 p-5 transition-all group flex flex-col gap-4">
       {/* Top row */}
       <div className="flex items-start justify-between">
         <div className="flex items-center gap-3 min-w-0">

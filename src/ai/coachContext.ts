@@ -346,7 +346,8 @@ const SKILLS: Bilingual = {
 // ============================================================================
 
 /** Navigierbare Ziele (matchen AppView aus navigationEvents). */
-export const NAV_TARGETS: Record<AppView, Bilingual> = {
+// Applications und Team steuert der Coach (noch) nicht an.
+export const NAV_TARGETS: Record<Exclude<AppView, 'applications' | 'team'>, Bilingual> = {
   home: { de: 'Start', en: 'Home' },
   models: { de: 'Models', en: 'Models' },
   training: { de: 'Training', en: 'Training' },

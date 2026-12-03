@@ -30,6 +30,8 @@ import { unwrapBoldHeading } from './ui/MarkdownText';
 import { save as saveDialog } from '@tauri-apps/plugin-dialog';
 import { templateName as tplName, templateDescription as tplDescription } from '../utils/templateText';
 import { takeModelFocus } from '../ui/navigationEvents';
+import { useContextMenuActions } from '../ui/contextMenuRegistry';
+import { usePageShortcuts } from '../ui/usePageShortcuts';
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Types
@@ -1795,6 +1797,23 @@ export default function AnalysisPanel({ initialVersionId }: AnalysisPanelProps) 
     .some(v => typeof v === 'number' && v > 0);
 
   // ── Early Returns ──────────────────────────────────────────────────────────
+
+  // ── Rechtsklick-Menue und ⌘E ──
+  useContextMenuActions(() => {
+    const g = t('sidebar.nav.analysis');
+    return [
+      { id: 'an-ai', group: g, label: t('analysisPanel.aiAnalysis.startButton'), icon: Sparkles,
+        disabled: !aiEnabled || !metrics || generatingReport,
+        onSelect: () => { void runAIAnalysis(); } },
+      { id: 'an-export', group: g, label: t('analysisPanel.header.exportButton'), icon: Download, shortcut: '⌘E',
+        disabled: !metrics, onSelect: () => { void handleExport(); } },
+      { id: 'an-templates', group: g, label: t('analysisPanel.menu.templates'), icon: BookOpen,
+        onSelect: () => setShowTemplates(true) },
+      { id: 'an-refresh', group: g, label: t('common.refresh'), icon: RefreshCw,
+        disabled: !selectedVersionId || loadingAnalysis, onSelect: () => { void loadAnalysisData(); } },
+    ];
+  });
+  usePageShortcuts({ e: metrics ? () => { void handleExport(); } : undefined });
 
   if (loading) return <div className="flex items-center justify-center py-24"><Loader2 className="w-8 h-8 text-gray-400 animate-spin" /></div>;
   if (!modelsWithVersions.length) return (

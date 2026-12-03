@@ -4,7 +4,11 @@
 //   1. Auswahl-Aktionen   — nur wenn Text markiert ist (Kopieren, AI Coach)
 //   2. Seiten-Aktionen    — von der aktuell gemounteten Seite (Registry)
 //   3. Globale Aktionen   — AI Coach öffnen
-//   4. Navigation         — "Gehe zu …" (Untermenü)
+//   4. Navigation         — "Gehe zu …" (Untermenü, alle Seiten mit ⌘1–9)
+//   5. Tastenkürzel       — Übersicht (⌘/), auch per Tastatur
+//
+// App-weite Kürzel (⌘1–9, ⌘, und ⌘/) hängen ebenfalls hier, damit Menü und
+// Tastatur dieselbe Liste nutzen (ui/appShortcuts.ts).
 //
 // In Eingabefeldern (input/textarea/contenteditable) bleibt das native
 // macOS-Menü aktiv — inkl. Apples Rechtschreib-Vorschlägen, die keine
@@ -13,13 +17,16 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Copy, Check, Sparkles, MessageSquarePlus, Compass, ChevronRight,
-  Layers, Upload, Play, BarChart3, FlaskConical, Microscope, Network, GitBranch,
+  Layers, Database, Play, BarChart3, FlaskConical, Microscope, Network, GitBranch,
+  Home, Server, Workflow, Hammer, Users, Settings, Keyboard, X,
   type LucideIcon,
 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { openAICoach } from '../../ai/aiCoachEvents';
 import { navigateTo, type AppView } from '../../ui/navigationEvents';
 import { collectContextMenuActions, type ContextMenuAction } from '../../ui/contextMenuRegistry';
+import { NAV_ENTRIES, matchGlobalShortcut } from '../../ui/appShortcuts';
+import ModalPortal from './ModalPortal';
 
 interface MenuState {
   x: number;
@@ -47,25 +54,42 @@ interface Section {
 
 const MENU_WIDTH = 248;
 
-const NAV_ITEMS: { id: AppView; icon: LucideIcon; key: string }[] = [
-  { id: 'models',     icon: Layers,       key: 'sidebar.nav.models' },
-  { id: 'dataset',    icon: Upload,       key: 'sidebar.nav.datasets' },
-  { id: 'training',   icon: Play,         key: 'sidebar.nav.training' },
-  { id: 'analysis',   icon: BarChart3,    key: 'sidebar.nav.analysis' },
-  { id: 'tests',      icon: FlaskConical, key: 'sidebar.nav.tests' },
-  { id: 'laboratory', icon: Microscope,   key: 'sidebar.nav.laboratory' },
-  { id: 'synapse',    icon: Network,      key: 'sidebar.nav.synapse' },
-  { id: 'versions',   icon: GitBranch,    key: 'sidebar.nav.versions' },
-];
+const NAV_ICONS: Record<AppView, LucideIcon> = {
+  home: Home, models: Layers, versions: GitBranch, dataset: Database,
+  training: Play, analysis: BarChart3, tests: FlaskConical, laboratory: Microscope,
+  hosting: Server, applications: Workflow, synapse: Network, studio: Hammer,
+  team: Users, settings: Settings,
+};
 
-export default function AppContextMenu() {
+const ROW_H = 36;
+
+export default function AppContextMenu({ hasTeam = false }: { hasTeam?: boolean }) {
   const { t, language } = useLanguage();
   const [menu, setMenu] = useState<MenuState | null>(null);
   const [copied, setCopied] = useState(false);
   const [openSub, setOpenSub] = useState<string | null>(null);
+  // Verschiebung des Untermenues nach oben, damit es unten nicht abgeschnitten wird
+  const [subShift, setSubShift] = useState(0);
+  const [showHelp, setShowHelp] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
 
   const close = useCallback(() => { setMenu(null); setCopied(false); setOpenSub(null); }, []);
+
+  // App-weite Kuerzel: ⌘1–9 Seiten, ⌘, Einstellungen, ⌘/ Uebersicht
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented) return;
+      const hit = matchGlobalShortcut(e);
+      if (!hit) return;
+      if (hit.kind === 'navigate' && hit.view === 'team' && !hasTeam) return;
+      e.preventDefault();
+      close();
+      if (hit.kind === 'help') setShowHelp(v => !v);
+      else { setShowHelp(false); navigateTo(hit.view); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [close, hasTeam]);
 
   useEffect(() => {
     const onContextMenu = (e: MouseEvent) => {
@@ -82,7 +106,7 @@ export default function AppContextMenu() {
       setOpenSub(null);
       setMenu({ x: e.clientX, y: e.clientY, selection, pageActions });
     };
-    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') close(); };
+    const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') { close(); setShowHelp(false); } };
     document.addEventListener('contextmenu', onContextMenu);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', close);
@@ -179,19 +203,29 @@ export default function AppContextMenu() {
         label: t('contextMenu.goto'),
         icon: Compass,
         onSelect: () => {},
-        submenu: NAV_ITEMS.map((n) => ({
+        submenu: NAV_ENTRIES.filter(n => hasTeam || !n.teamOnly).map((n) => ({
           id: `nav-${n.id}`,
           label: t(n.key),
-          icon: n.icon,
+          icon: NAV_ICONS[n.id],
+          shortcut: n.shortcut,
           onSelect: () => { navigateTo(n.id); close(); },
         })),
+      },
+      {
+        id: 'shortcuts',
+        label: t('contextMenu.shortcuts'),
+        icon: Keyboard,
+        shortcut: '⌘/',
+        onSelect: () => { setShowHelp(true); close(); },
       },
     ] });
 
     return result;
-  }, [menu, copied, language, t, handleCopy, close]);
+  }, [menu, copied, language, t, handleCopy, close, hasTeam]);
 
-  if (!menu) return null;
+  const help = showHelp ? <ShortcutHelp hasTeam={hasTeam} onClose={() => setShowHelp(false)} /> : null;
+
+  if (!menu) return help;
 
   // Menühöhe grob schätzen für Viewport-Klemmung
   const rowCount = sections.reduce((n, s) => n + s.rows.length + (s.heading ? 1 : 0), 0) + sections.length;
@@ -201,6 +235,8 @@ export default function AppContextMenu() {
   const subLeft = x + MENU_WIDTH + 4 > window.innerWidth - 8;
 
   return (
+    <>
+    {help}
     <div
       ref={menuRef}
       className="fixed z-[10000] py-1.5 rounded-xl border border-white/10 bg-slate-900/95 backdrop-blur-md shadow-2xl select-none"
@@ -220,7 +256,14 @@ export default function AppContextMenu() {
             <div
               key={row.id}
               className="relative"
-              onMouseEnter={() => setOpenSub(row.submenu ? row.id : null)}
+              onMouseEnter={(e) => {
+                setOpenSub(row.submenu ? row.id : null);
+                if (row.submenu) {
+                  const top = e.currentTarget.getBoundingClientRect().top;
+                  const h = row.submenu.length * ROW_H + 12;
+                  setSubShift(Math.min(0, window.innerHeight - 8 - (top + h)));
+                }
+              }}
             >
               <button
                 onClick={() => { if (!row.submenu) row.onSelect(); }}
@@ -245,8 +288,8 @@ export default function AppContextMenu() {
 
               {row.submenu && openSub === row.id && (
                 <div
-                  className="absolute top-0 py-1.5 rounded-xl border border-white/10 bg-slate-900/95 backdrop-blur-md shadow-2xl"
-                  style={{ width: MENU_WIDTH - 30, [subLeft ? 'right' : 'left']: MENU_WIDTH - 2 } as React.CSSProperties}
+                  className="absolute py-1.5 rounded-xl border border-white/10 bg-slate-900/95 backdrop-blur-md shadow-2xl"
+                  style={{ top: subShift, width: MENU_WIDTH - 30, [subLeft ? 'right' : 'left']: MENU_WIDTH - 2 } as React.CSSProperties}
                 >
                   {row.submenu.map((sub) => (
                     <button
@@ -269,5 +312,74 @@ export default function AppContextMenu() {
         </div>
       ))}
     </div>
+    </>
+  );
+}
+
+// ── Uebersicht der Tastenkuerzel (⌘/) ──────────────────────────────────────
+// Der Seitenteil kommt aus denselben Eintraegen wie das Rechtsklick-Menue —
+// so bleibt die Liste ohne eigene Pflege aktuell.
+
+function ShortcutHelp({ hasTeam, onClose }: { hasTeam: boolean; onClose: () => void }) {
+  const { t } = useLanguage();
+  const pageGroups = useMemo(() => {
+    const groups: { heading: string; rows: { label: string; shortcut: string }[] }[] = [];
+    const seen = new Set<string>();
+    for (const a of collectContextMenuActions({ target: null, forHelp: true })) {
+      if (!a.shortcut) continue;
+      const k = `${a.label}|${a.shortcut}`;
+      if (seen.has(k)) continue;
+      seen.add(k);
+      const heading = a.group ?? t('contextMenu.shortcutsPage');
+      const g = groups.find(x => x.heading === heading);
+      if (g) g.rows.push({ label: a.label, shortcut: a.shortcut });
+      else groups.push({ heading, rows: [{ label: a.label, shortcut: a.shortcut }] });
+    }
+    return groups;
+  }, [t]);
+
+  const nav = NAV_ENTRIES.filter(n => n.shortcut && (hasTeam || !n.teamOnly));
+  const global = [
+    ...nav.map(n => ({ label: t(n.key), shortcut: n.shortcut! })),
+    { label: t('contextMenu.shortcuts'), shortcut: '⌘/' },
+    { label: t('contextMenu.closeKey'), shortcut: 'Esc' },
+  ];
+
+  const Liste = ({ heading, rows }: { heading: string; rows: { label: string; shortcut: string }[] }) => (
+    <div>
+      <div className="text-[10px] font-semibold uppercase tracking-wide text-gray-500 mb-1.5">{heading}</div>
+      <div className="space-y-0.5">
+        {rows.map(r => (
+          <div key={`${r.label}${r.shortcut}`} className="flex items-center justify-between gap-3 text-sm py-1">
+            <span className="text-gray-200 truncate">{r.label}</span>
+            <kbd className="text-[11px] font-mono text-gray-400 border border-white/10 rounded px-1.5 py-0.5 flex-shrink-0">{r.shortcut}</kbd>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+
+  return (
+    <ModalPortal>
+      <div className="fixed inset-0 z-[10001] flex items-center justify-center bg-black/50 backdrop-blur-sm" onMouseDown={onClose}>
+        <div
+          role="dialog"
+          aria-label={t('contextMenu.shortcuts')}
+          className="w-[640px] max-w-[calc(100vw-32px)] max-h-[80vh] overflow-y-auto rounded-2xl border border-white/10 bg-slate-900/95 shadow-2xl p-6"
+          onMouseDown={e => e.stopPropagation()}
+        >
+          <div className="flex items-center justify-between mb-5">
+            <h2 className="text-white font-semibold flex items-center gap-2"><Keyboard className="w-4 h-4" />{t('contextMenu.shortcuts')}</h2>
+            <button onClick={onClose} className="ft-icon-btn" aria-label={t('contextMenu.closeKey')}><X className="w-4 h-4" /></button>
+          </div>
+          <div className="grid grid-cols-2 gap-x-8 gap-y-5">
+            <Liste heading={t('contextMenu.shortcutsGlobal')} rows={global} />
+            {pageGroups.length > 0
+              ? <div className="space-y-5">{pageGroups.map(g => <Liste key={g.heading} heading={g.heading} rows={g.rows} />)}</div>
+              : <p className="text-sm text-gray-500">{t('contextMenu.shortcutsNone')}</p>}
+          </div>
+        </div>
+      </div>
+    </ModalPortal>
   );
 }
