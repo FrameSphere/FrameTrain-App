@@ -16,6 +16,10 @@ export interface PaletteDropDetail { payload: string; x: number; y: number }
 /** Im onPointerDown eines Bausteins aufrufen. Ein Klick ohne Bewegung bleibt ein Klick. */
 export function startPaletteDrag(e: ReactPointerEvent, payload: string, label: string, color = 'var(--ft-accent, #8b7cf6)') {
   if (e.button !== 0) return;
+  // Kein Text-Markieren beim Ziehen: ohne das markiert WebKit die ganze
+  // Bausteinliste bis zur Flaeche, und die Markierung bleibt danach stehen.
+  // Der Klick (Baustein anhaengen) kommt trotzdem an.
+  e.preventDefault();
   const startX = e.clientX;
   const startY = e.clientY;
   let ghost: HTMLDivElement | null = null;
@@ -33,6 +37,7 @@ export function startPaletteDrag(e: ReactPointerEvent, payload: string, label: s
         `border:1px solid ${color}`, 'box-shadow:0 8px 24px rgba(0,0,0,.35)', 'opacity:.95',
       ].join(';');
       document.body.appendChild(ghost);
+      window.getSelection()?.removeAllRanges();
       document.body.style.userSelect = 'none';
       document.body.style.cursor = 'grabbing';
     }
@@ -47,6 +52,7 @@ export function startPaletteDrag(e: ReactPointerEvent, payload: string, label: s
     if (!ghost) return;
     ghost.remove();
     ghost = null;
+    window.getSelection()?.removeAllRanges();
     document.body.style.userSelect = '';
     document.body.style.cursor = '';
     // Der Klick nach dem Loslassen gehoert nicht mehr zum Baustein
