@@ -336,7 +336,8 @@ export function modelValue(r: {
     v.boxes = r.boxes;
     v.count = r.boxes.length;
     v.label = r.boxes.length && top.length ? top[0].label : '';
-    if (!r.boxes.length) { v.text = ''; delete v.confidence; }
+    // Leere Felder statt fehlender: so bleibt jede CSV-Zeile gleich aufgebaut (wichtig beim Anhaengen)
+    if (!r.boxes.length) { v.text = ''; v.confidence = ''; }
   }
   const extra = r.extra ?? {};
   const outFile = (extra.audio_path ?? extra.image_path ?? null) as string | null;
@@ -359,7 +360,7 @@ export function flattenRow(order: string[], values: Record<string, Val>): Record
     }
     for (const f of ROW_FIELDS) {
       const x = v[f];
-      if (x === undefined || x === null || x === '') continue;
+      if (x === undefined || x === null) continue;
       row[`${key}.${f}`] = typeof x === 'number' ? x : fmtValue(x);
     }
   }

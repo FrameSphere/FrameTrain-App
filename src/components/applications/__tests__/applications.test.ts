@@ -307,11 +307,21 @@ describe('Applications: Befunde Live-Test 1.12.0', () => {
       'import json,sys; sys.path.insert(0, sys.argv[1]); import ft_app as f',
       'a=f.flatten_row(["table","cls"],{"table":{"text":"gut","name":"#1","row":{"id":"7","text":"gut"}},"cls":{"label":"pos","text":"pos","confidence":0.9}})',
       'b=f.model_value({"predicted":"Keine Objekte","confidence":None,"top_predictions":[],"boxes":[]})',
-      'print(json.dumps([a,b]))',
+      'c=sorted(f.flatten_row(["d"],{"d":b}).keys())',
+      'd=sorted(f.flatten_row(["d"],{"d":f.model_value({"predicted":"1x person","confidence":0.9,"top_predictions":[{"label":"person","score":0.9}],"boxes":[{}]})}).keys())',
+      'print(json.dumps([a,b,c,d]))',
     ].join('\n'), dir]).toString();
-    const [a, b] = JSON.parse(out);
+    const [a, b, c, d] = JSON.parse(out);
     expect(a).toEqual({ id: '7', text: 'gut', 'cls.text': 'pos', 'cls.label': 'pos', 'cls.confidence': 0.9 });
     expect(b.label).toBe('');
     expect(b.text).toBe('');
+    expect(c).toEqual(d);
+  });
+  it('Erkennung mit und ohne Treffer ergibt dieselben CSV-Spalten (Anhaengen bleibt sauber)', async () => {
+    const { modelValue, flattenRow } = await import('../appModel');
+    const none = flattenRow(['det'], { det: modelValue({ predicted: 'Keine Objekte', confidence: null, top_predictions: [], boxes: [] }) });
+    const hit = flattenRow(['det'], { det: modelValue({ predicted: '1x person', confidence: 0.9, top_predictions: [{ label: 'person', score: 0.9 }], boxes: [{}] }) });
+    expect(Object.keys(none).sort()).toEqual(Object.keys(hit).sort());
+    expect(none).toEqual({ 'det.text': '', 'det.label': '', 'det.confidence': '', 'det.count': 0 });
   });
 });

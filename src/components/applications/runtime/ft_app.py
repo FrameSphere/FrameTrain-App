@@ -142,7 +142,7 @@ def model_value(r):
         v["label"] = top[0]["label"] if r["boxes"] and top else ""
         if not r["boxes"]:
             v["text"] = ""
-            v.pop("confidence", None)
+            v["confidence"] = ""
     extra = r.get("extra") or r
     out_file = extra.get("audio_path") or extra.get("image_path")
     if out_file:
@@ -167,7 +167,7 @@ def flatten_row(order, values):
             continue
         for f in ROW_FIELDS:
             x = v.get(f)
-            if x is None or x == "":
+            if x is None:
                 continue
             row["%s.%s" % (key, f)] = x if isinstance(x, (int, float)) and not isinstance(x, bool) else fmt(x)
     return row
