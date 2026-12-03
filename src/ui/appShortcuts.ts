@@ -38,6 +38,18 @@ export function navShortcut(view: string): string | undefined {
   return NAV_ENTRIES.find(n => n.id === view)?.shortcut;
 }
 
+/**
+ * "?" allein oeffnet die Kuerzel-Uebersicht (ausserhalb von Eingabefeldern).
+ * Auf deutschen Tastaturen ist ⌘/ = ⌘⇧7; dazu gibt es den Eintrag im
+ * Hilfe-Menue der Menueleiste, der ⌘/ nativ abfaengt.
+ */
+export function isHelpKey(e: Pick<KeyboardEvent, 'key' | 'metaKey' | 'ctrlKey' | 'altKey'>): boolean {
+  return e.key === '?' && !e.metaKey && !e.ctrlKey && !e.altKey;
+}
+
+/** Ereignis der Menueleiste (Hilfe → Tastenkuerzel), gesendet vom Rust-Teil. */
+export const SHORTCUT_HELP_EVENT = 'open-shortcut-help';
+
 export type GlobalShortcut =
   | { kind: 'navigate'; view: AppView }
   | { kind: 'help' };

@@ -86,6 +86,42 @@ describe('AppContextMenu', () => {
   });
 });
 
+describe('Hilfe und Markierung', () => {
+  it('"?" oeffnet die Uebersicht, aber nicht im Eingabefeld', () => {
+    render(<><Seite /><input aria-label="suche" /><AppContextMenu /></>);
+    fireEvent.keyDown(screen.getByLabelText('suche'), { key: '?', shiftKey: true });
+    expect(screen.queryByRole('dialog')).toBeNull();
+    fireEvent.keyDown(window, { key: '?', shiftKey: true });
+    expect(screen.getByRole('dialog')).toHaveTextContent('Importieren');
+  });
+
+  it('bietet kein Kopieren an, wenn erst der Rechtsklick das Wort markiert hat', () => {
+    render(<><Seite /><AppContextMenu /></>);
+    const flaeche = screen.getByText('Flaeche');
+    const markieren = () => {
+      const r = document.createRange();
+      r.selectNodeContents(flaeche);
+      window.getSelection()!.removeAllRanges();
+      window.getSelection()!.addRange(r);
+    };
+
+    // vorher nichts markiert -> WebKit markiert beim Rechtsklick
+    window.getSelection()!.removeAllRanges();
+    fireEvent.mouseDown(flaeche, { button: 2 });
+    markieren();
+    fireEvent.contextMenu(flaeche, { clientX: 10, clientY: 10 });
+    expect(screen.queryByText('Kopieren')).toBeNull();
+    expect(window.getSelection()!.toString()).toBe('');
+    fireEvent.keyDown(document, { key: 'Escape' });
+
+    // vorher bewusst markiert -> Kopieren bleibt
+    markieren();
+    fireEvent.mouseDown(flaeche, { button: 2 });
+    fireEvent.contextMenu(flaeche, { clientX: 10, clientY: 10 });
+    expect(screen.getByText('Kopieren')).toBeInTheDocument();
+  });
+});
+
 function KuerzelSeite({ onNeu, onStart }: { onNeu: () => void; onStart: () => void }) {
   usePageShortcuts({ n: onNeu, enter: onStart });
   return <input aria-label="feld" />;

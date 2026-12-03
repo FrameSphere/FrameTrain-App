@@ -35,6 +35,7 @@ mod secret_store;
 mod ai_proxy;
 mod mcp;
 mod team_sync;
+mod app_menu;
 
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -203,6 +204,8 @@ fn main() {
             hosting_desktop::setup(app.handle());
             // MCP: lokaler Endpunkt + ggf. Fernzugriff
             mcp::setup(app.handle());
+            // Hilfe → Tastenkuerzel (⌘/), damit macOS ⌘⇧7 nicht abfaengt
+            app_menu::setup(app.handle());
             Ok(())
         })
         .plugin(tauri_plugin_os::init())

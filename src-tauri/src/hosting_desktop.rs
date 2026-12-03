@@ -609,6 +609,7 @@ pub fn hosting_pause_shortcut(app: tauri::AppHandle, paused: bool) {
 pub fn hosting_set_ui_language(app: tauri::AppHandle, lang: String) {
     *app.state::<DesktopState>().lang.lock().unwrap() = if lang == "en" { "en".into() } else { "de".into() };
     refresh_tray(&app);
+    crate::app_menu::apply_language(&app, &lang);
 }
 
 /// Laufzeit-Zustand fuer die Einstellungen: Kuerzel-Fehler, Doppeltipp-Unterstuetzung, API.

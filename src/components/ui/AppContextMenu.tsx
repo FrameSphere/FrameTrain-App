@@ -25,7 +25,8 @@ import { useLanguage } from '../../contexts/LanguageContext';
 import { openAICoach } from '../../ai/aiCoachEvents';
 import { navigateTo, type AppView } from '../../ui/navigationEvents';
 import { collectContextMenuActions, type ContextMenuAction } from '../../ui/contextMenuRegistry';
-import { NAV_ENTRIES, matchGlobalShortcut } from '../../ui/appShortcuts';
+import { NAV_ENTRIES, matchGlobalShortcut, isHelpKey, SHORTCUT_HELP_EVENT } from '../../ui/appShortcuts';
+import { listen } from '@tauri-apps/api/event';
 import ModalPortal from './ModalPortal';
 
 interface MenuState {
@@ -72,6 +73,9 @@ export default function AppContextMenu({ hasTeam = false }: { hasTeam?: boolean 
   const [subShift, setSubShift] = useState(0);
   const [showHelp, setShowHelp] = useState(false);
   const menuRef = useRef<HTMLDivElement | null>(null);
+  // War vor dem Rechtsklick schon Text markiert? WebKit markiert beim
+  // Rechtsklick das Wort unter dem Zeiger — das soll kein Kopieren anbieten.
+  const hadSelectionRef = useRef(false);
 
   const close = useCallback(() => { setMenu(null); setCopied(false); setOpenSub(null); }, []);
 
@@ -79,6 +83,15 @@ export default function AppContextMenu({ hasTeam = false }: { hasTeam?: boolean 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (e.defaultPrevented) return;
+      if (isHelpKey(e)) {
+        const el = e.target as HTMLElement | null;
+        const imFeld = !!el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.tagName === 'SELECT' || el.isContentEditable);
+        if (imFeld) return;
+        e.preventDefault();
+        close();
+        setShowHelp(v => !v);
+        return;
+      }
       const hit = matchGlobalShortcut(e);
       if (!hit) return;
       if (hit.kind === 'navigate' && hit.view === 'team' && !hasTeam) return;
@@ -91,6 +104,16 @@ export default function AppContextMenu({ hasTeam = false }: { hasTeam?: boolean 
     return () => window.removeEventListener('keydown', onKey);
   }, [close, hasTeam]);
 
+  // Hilfe → Tastenkuerzel (⌘/) aus der Menueleiste
+  useEffect(() => {
+    let unlisten: (() => void) | null = null;
+    let disposed = false;
+    listen(SHORTCUT_HELP_EVENT, () => { close(); setShowHelp(true); })
+      .then(fn => { if (disposed) fn(); else unlisten = fn; })
+      .catch(() => { /* ausserhalb von Tauri (Tests, Vorschau) */ });
+    return () => { disposed = true; if (unlisten) { try { unlisten(); } catch { /* schon weg */ } } };
+  }, [close]);
+
   useEffect(() => {
     const onContextMenu = (e: MouseEvent) => {
       const target = e.target as HTMLElement | null;
@@ -100,19 +123,42 @@ export default function AppContextMenu({ hasTeam = false }: { hasTeam?: boolean 
         return;
       }
       e.preventDefault();
-      const selection = window.getSelection()?.toString().trim() ?? '';
+      let selection = window.getSelection()?.toString().trim() ?? '';
+      if (!hadSelectionRef.current && selection) {
+        // nur von WebKit beim Rechtsklick markiert — nicht anbieten, Markierung weg
+        window.getSelection()?.removeAllRanges();
+        selection = '';
+      }
+      hadSelectionRef.current = false;
       const pageActions = collectContextMenuActions({ target, x: e.clientX, y: e.clientY });
       setCopied(false);
       setOpenSub(null);
       setMenu({ x: e.clientX, y: e.clientY, selection, pageActions });
     };
     const onKeyDown = (e: KeyboardEvent) => { if (e.key === 'Escape') { close(); setShowHelp(false); } };
+    // Vor WebKits Wortmarkierung festhalten, ob schon etwas markiert war.
+    // Ohne vorheriges mousedown (Tastatur-Kontextmenue, Tests) gilt die Markierung.
+    let nachMausdruck = false;
+    const onPointerDown = (e: MouseEvent) => {
+      if (e.button === 2 || (e.button === 0 && e.ctrlKey)) {
+        hadSelectionRef.current = !!window.getSelection()?.toString().trim();
+        nachMausdruck = true;
+      }
+    };
+    const onContextMenuCapture = () => {
+      if (!nachMausdruck) hadSelectionRef.current = true;
+      nachMausdruck = false;
+    };
+    document.addEventListener('mousedown', onPointerDown, true);
+    document.addEventListener('contextmenu', onContextMenuCapture, true);
     document.addEventListener('contextmenu', onContextMenu);
     document.addEventListener('keydown', onKeyDown);
     window.addEventListener('blur', close);
     window.addEventListener('resize', close);
     document.addEventListener('scroll', close, true);
     return () => {
+      document.removeEventListener('mousedown', onPointerDown, true);
+      document.removeEventListener('contextmenu', onContextMenuCapture, true);
       document.removeEventListener('contextmenu', onContextMenu);
       document.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('blur', close);
