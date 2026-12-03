@@ -1,6 +1,6 @@
 [package]
 name = "frametrain-desktop"
-version = "1.12.3"
+version = "1.12.4"
 description = "FrameTrain Desktop App"
 authors = ["FrameTrain Team"]
 edition = "2021"
