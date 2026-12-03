@@ -13,6 +13,7 @@ import Settings from './Settings';
 import FloatingAICoach from './FloatingAICoach';
 import GlobalTrainingProgress from './GlobalTrainingProgress';
 import AppContextMenu from './ui/AppContextMenu';
+import AppWatcher from './applications/AppWatcher';
 import { onNavigate } from '../ui/navigationEvents';
 import TrainingDashboard from './TrainingDashboard';
 import SynapseBuilder from './synapse/SynapseBuilder';
@@ -162,6 +163,7 @@ export default function Dashboard({ userData, onLogout }: DashboardProps) {
 
       {/* App-weites Rechtsklick-Menü (nativ in Eingabefeldern, custom sonst) */}
       <AppContextMenu />
+      <AppWatcher />
 
       {/* Floating AI Coach */}
       <FloatingAICoach userId={userData.userId} />

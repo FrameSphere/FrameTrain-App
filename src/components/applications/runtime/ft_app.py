@@ -173,6 +173,106 @@ def flatten_row(order, values):
     return row
 
 
+def switch_case(cfg, inp):
+    """Ausgang von "Nach Klasse verzweigen": id des ersten passenden Falls, sonst "other"."""
+    actual = fmt((inp or {}).get(cfg.get("field") or "label")).strip().lower()
+    for c in cfg.get("cases") or []:
+        val = str(c.get("value") or "").strip()
+        if val and val.lower() == actual:
+            return c["id"]
+    return "other"
+
+
+def box_rect(b):
+    """Rechteck eines Treffers: Pixel (x1..y2, xmin..ymax) oder 0..1 (box = Mitte + Groesse)."""
+    def num(x):
+        return isinstance(x, (int, float)) and not isinstance(x, bool)
+    label = str(b.get("label") or b.get("class") or b.get("name") or "")
+    conf = b.get("confidence") if num(b.get("confidence")) else (b.get("score") if num(b.get("score")) else None)
+    if all(num(b.get(k)) for k in ("x1", "y1", "x2", "y2")):
+        return {"x1": b["x1"], "y1": b["y1"], "x2": b["x2"], "y2": b["y2"], "normalized": False, "label": label, "confidence": conf}
+    box = b.get("box")
+    if isinstance(box, list) and len(box) == 4 and all(num(x) for x in box):
+        cx, cy, w, h = box
+        return {"x1": cx - w / 2, "y1": cy - h / 2, "x2": cx + w / 2, "y2": cy + h / 2, "normalized": True, "label": label, "confidence": conf}
+    if all(num(b.get(k)) for k in ("xmin", "ymin", "xmax", "ymax")):
+        return {"x1": b["xmin"], "y1": b["ymin"], "x2": b["xmax"], "y2": b["ymax"], "normalized": False, "label": label, "confidence": conf}
+    return None
+
+
+def crop_rects(value, cfg):
+    """Welche Treffer ausgeschnitten werden (wie cropRects in der App)."""
+    boxes = (value or {}).get("boxes") or []
+    min_conf = float(cfg.get("minConfidence") or 0)
+    wanted = [x.strip().lower() for x in str(cfg.get("labels") or "").split(",") if x.strip()]
+    rects = [r for r in (box_rect(b or {}) for b in boxes) if r]
+    rects = [r for r in rects if (r["confidence"] if r["confidence"] is not None else 1) >= min_conf]
+    if wanted:
+        rects = [r for r in rects if r["label"].lower() in wanted]
+    if not rects:
+        return []
+    if cfg.get("which") == "best":
+        best = rects[0]
+        for r in rects[1:]:
+            if (r["confidence"] or 0) > (best["confidence"] or 0):
+                best = r
+        return [best]
+    if cfg.get("which") == "largest":
+        area = lambda r: abs((r["x2"] - r["x1"]) * (r["y2"] - r["y1"]))
+        best = rects[0]
+        for r in rects[1:]:
+            if area(r) > area(best):
+                best = r
+        return [best]
+    return rects
+
+
+def crop_bounds(r, w, h, pad):
+    """Pixel-Rechteck, um pad (Anteil) vergroessert und aufs Bild begrenzt (wie crop_bounds in Rust)."""
+    sx, sy = (w, h) if r["normalized"] else (1, 1)
+    x1, y1 = min(r["x1"], r["x2"]) * sx, min(r["y1"], r["y2"]) * sy
+    x2, y2 = max(r["x1"], r["x2"]) * sx, max(r["y1"], r["y2"]) * sy
+    pad = min(max(float(pad or 0), 0.0), 1.0)
+    px, py = (x2 - x1) * pad, (y2 - y1) * pad
+    x1, y1 = max(x1 - px, 0.0), max(y1 - py, 0.0)
+    x2, y2 = min(x2 + px, float(w)), min(y2 + py, float(h))
+    cw, ch = int(round(x2 - x1)), int(round(y2 - y1))
+    if cw < 2 or ch < 2:
+        return None
+    left, top = int(round(x1)), int(round(y1))
+    return left, top, min(cw, w - left), min(ch, h - top)
+
+
+def crop_image(src, rects, folder, pad):
+    """Treffer als JPEG ausschneiden. Braucht Pillow (pip install pillow)."""
+    try:
+        from PIL import Image
+    except ImportError:
+        raise ModelError("Treffer ausschneiden braucht Pillow: pip install pillow")
+    out_dir = Path(folder).expanduser() if folder else Path(tempfile.gettempdir()) / "ft_app_crops"
+    out_dir.mkdir(parents=True, exist_ok=True)
+    src = Path(src)
+    paths = []
+    with Image.open(src) as im:
+        im = im.convert("RGB")
+        w, h = im.size
+        for i, r in enumerate(rects):
+            b = crop_bounds(r, w, h, pad)
+            if not b:
+                paths.append(None)
+                continue
+            left, top, cw, ch = b
+            label = ("_" + safe_folder(r["label"]).replace(" ", "_")) if r["label"].strip() else ""
+            dest = out_dir / ("%s_%d%s.jpg" % (src.stem, i + 1, label))
+            n = 2
+            while dest.exists():
+                dest = out_dir / ("%s_%d%s_%d.jpg" % (src.stem, i + 1, label, n))
+                n += 1
+            im.crop((left, top, left + cw, top + ch)).save(str(dest), "JPEG", quality=92)
+            paths.append(str(dest))
+    return paths
+
+
 def csv_cell(x):
     s = fmt(x)
     return '"%s"' % s.replace('"', '""') if re.search(r'[",\n\r;]', s) else s
@@ -460,6 +560,7 @@ class Context:
     def __init__(self, app, item_name):
         self.app = app
         self.item_name = item_name
+        self.part = ""
         self.errors = {}
         self.results = []
         self.ran = []
@@ -473,14 +574,39 @@ class Context:
             yield
             self.ran.append(key)
         except Exception as e:  # ein Fehler stoppt nur diesen Zweig
-            self.errors[key] = str(e) or type(e).__name__
+            msg = (self.part + ": " if self.part else "") + (str(e) or type(e).__name__)
+            self.errors[key] = self.errors[key] + "; " + msg if key in self.errors else msg
+
+    @contextmanager
+    def part_of(self, index):
+        """Teil-Durchgang hinter "Treffer ausschneiden" (#1, #2 ...)."""
+        prev = self.part
+        self.part = prev + "#%d" % index
+        try:
+            yield
+        finally:
+            self.part = prev
+
+    def crop(self, key, src, value, cfg):
+        if not src:
+            raise ModelError("Kein Bild zum Ausschneiden")
+        rects = crop_rects(value, cfg)
+        paths = crop_image(src, rects, cfg.get("folder") or "", cfg.get("padding") or 0) if rects else []
+        parts = [(i, r, p) for i, (r, p) in enumerate(zip(rects, paths)) if p]
+        out = []
+        for i, r, p in parts:
+            part = {"file": p, "name": os.path.basename(p), "label": r["label"], "text": r["label"], "index": i + 1, "count": len(parts)}
+            if r["confidence"] is not None:
+                part["confidence"] = r["confidence"]
+            out.append(part)
+        return out
 
     def result(self, key, label, text):
-        self.results.append({"key": key, "label": label, "text": text})
+        self.results.append({"key": key, "label": label + (" " + self.part if self.part else ""), "text": text})
         return {"text": text}
 
     def table(self, key, values):
-        row = {"item": self.item_name}
+        row = {"item": self.item_name + (" " + self.part if self.part else "")}
         row.update(flatten_row(self.app.order, values))
         self.app.tables.setdefault(key, []).append(row)
         return {"text": self.app.outputs[key].get("path", "")}
@@ -545,13 +671,15 @@ class App:
 
     # -- Eingaben
 
-    def _items(self, given):
+    def _items(self, given, files=None):
         batch = next((i for i in self.wf["inputs"] if i["type"] in ("input.folder", "input.table")), None)
         if not batch:
             return [("", {})]
         override = (given.get(batch["key"]) or {}).get("text") or (given.get(batch["key"]) or {}).get("file")
         path = override or batch.get("path", "")
         if batch["type"] == "input.folder":
+            if files is not None:
+                return [(os.path.basename(f), {batch["key"]: {"file": f, "name": os.path.basename(f)}}) for f in files]
             files = list_folder(path, ACCEPT_EXT.get(batch.get("accept", "any"), []), batch.get("recursive", False))
             if batch.get("limit"):
                 files = files[: int(batch["limit"])]
@@ -575,13 +703,13 @@ class App:
                 out[i["key"]] = {"file": f, "name": os.path.basename(f)} if f else {}
         return out
 
-    def run(self, run_fn, given=None, limit=None, on_item=None):
+    def run(self, run_fn, given=None, limit=None, on_item=None, files=None):
         """Alle Durchgaenge ausfuehren; Rueckgabe wie in der App (items, written, sorted)."""
         given = given or {}
         self.tables = {k: [] for k, o in self.outputs.items() if o["type"] == "output.table"}
         self.sorted = 0
         fixed = self._fixed(given)
-        items = self._items(given)
+        items = self._items(given, files)
         if limit:
             items = items[: int(limit)]
         summary = {"total": len(items), "items": [], "written": [], "sorted": 0, "errors": 0}
@@ -646,6 +774,10 @@ class App:
         p.add_argument("--serve", action="store_true", help="Web-Oberflaeche und JSON-API starten")
         p.add_argument("--host", default="127.0.0.1")
         p.add_argument("--port", type=int, default=8765)
+        batch = next((i for i in wf["inputs"] if i["type"] == "input.folder"), None)
+        if batch:
+            p.add_argument("--watch", action="store_true", help="Ordner beobachten: jede neue Datei laeuft durch (Strg+C beendet)")
+            p.add_argument("--interval", type=float, default=float(batch.get("interval") or 15), help="beim Beobachten alle N Sekunden nachsehen")
         a = p.parse_args(argv)
 
         if a.serve:
@@ -674,6 +806,9 @@ class App:
             for k, e in item["errors"].items():
                 print("  Fehler in %s: %s" % (k, e), file=sys.stderr)
 
+        if batch and a.watch:
+            return self.watch(run_fn, given, batch, a.interval, show)
+
         try:
             summary = self.run(run_fn, given, a.limit, show)
         finally:
@@ -688,6 +823,37 @@ class App:
             if summary["errors"]:
                 print("%d von %d Durchgaengen mit Fehlern" % (summary["errors"], summary["total"]), file=sys.stderr)
         return 1 if summary["errors"] and summary["errors"] == summary["total"] else 0
+
+    # -- Ordner beobachten
+
+    def watch(self, run_fn, given, batch, interval, show=None):
+        """Laeuft fuer jede neue Datei im Ordner. Was beim Start schon da ist, bleibt liegen;
+        eine neue Datei laeuft beim zweiten Blick (halb kopierte Dateien nicht anfassen)."""
+        override = (given.get(batch["key"]) or {}).get("text") or (given.get(batch["key"]) or {}).get("file")
+        folder = override or batch.get("path", "")
+        exts = ACCEPT_EXT.get(batch.get("accept", "any"), [])
+        self.append_tables = True  # jede neue Datei haengt an die Tabellen an
+        seen = set(list_folder(folder, exts, batch.get("recursive", False)))
+        waiting = set()
+        print("Beobachte %s (alle %gs, Strg+C beendet) ..." % (folder, interval), flush=True)
+        try:
+            while True:
+                time.sleep(max(1.0, interval))
+                files = list_folder(folder, exts, batch.get("recursive", False))
+                fresh = [f for f in files if f not in seen]
+                ready = [f for f in fresh if f in waiting]
+                waiting = set(f for f in fresh if f not in waiting)
+                if not ready:
+                    continue
+                seen.update(ready)
+                summary = self.run(run_fn, given, None, show, files=ready)
+                for w in summary["written"]:
+                    print("Gespeichert: %s (+%d Zeilen)" % (w["path"], w["rows"]), flush=True)
+        except KeyboardInterrupt:
+            print("Beendet.")
+        finally:
+            self.close()
+        return 0
 
     # -- Web-Oberflaeche
 

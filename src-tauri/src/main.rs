@@ -406,6 +406,7 @@ fn main() {
             applications::apps_read_text,
             applications::apps_write_text,
             applications::apps_copy_file,
+            applications::apps_crop_image,
             applications::apps_ensure_hosted,
             applications::apps_export_estimate,
             applications::apps_export,

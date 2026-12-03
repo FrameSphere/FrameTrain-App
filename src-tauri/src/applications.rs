@@ -170,6 +170,74 @@ pub fn apps_copy_file(src: String, folder: String, sub: String) -> Result<String
     Ok(dest.to_string_lossy().to_string())
 }
 
+// ============ Ausschneiden ============
+
+/// Ein Rechteck aus einer Objekterkennung. `normalized`: Werte 0..1 statt Pixel.
+#[derive(Debug, Clone, Deserialize)]
+pub struct CropRect {
+    pub x1: f64,
+    pub y1: f64,
+    pub x2: f64,
+    pub y2: f64,
+    #[serde(default)]
+    pub normalized: bool,
+    #[serde(default)]
+    pub label: String,
+}
+
+/// Pixel-Rechteck im Bild, um `pad` (Anteil der Kantenlaenge) vergroessert, auf das Bild begrenzt.
+pub fn crop_bounds(r: &CropRect, w: u32, h: u32, pad: f64) -> Option<(u32, u32, u32, u32)> {
+    let (sx, sy) = if r.normalized { (w as f64, h as f64) } else { (1.0, 1.0) };
+    let (mut x1, mut y1, mut x2, mut y2) = (r.x1.min(r.x2) * sx, r.y1.min(r.y2) * sy, r.x1.max(r.x2) * sx, r.y1.max(r.y2) * sy);
+    let pad = pad.clamp(0.0, 1.0);
+    let (px, py) = ((x2 - x1) * pad, (y2 - y1) * pad);
+    x1 = (x1 - px).max(0.0);
+    y1 = (y1 - py).max(0.0);
+    x2 = (x2 + px).min(w as f64);
+    y2 = (y2 + py).min(h as f64);
+    let (cw, ch) = ((x2 - x1).round() as u32, (y2 - y1).round() as u32);
+    if cw < 2 || ch < 2 { return None; }
+    Some((x1.round() as u32, y1.round() as u32, cw.min(w - x1.round() as u32), ch.min(h - y1.round() as u32)))
+}
+
+fn crop_blocking(app: &tauri::AppHandle, src: &Path, rects: &[CropRect], folder: &str, pad: f64) -> Result<Vec<Option<String>>, String> {
+    let img = image::open(src).map_err(|e| format!("Bild nicht lesbar ({}): {}", src.display(), e))?;
+    let dir = if folder.trim().is_empty() {
+        app.path().app_cache_dir().map_err(|e| e.to_string())?.join("apps-crops")
+    } else {
+        expand(folder)
+    };
+    std::fs::create_dir_all(&dir).map_err(|e| e.to_string())?;
+    let stem = src.file_stem().map(|s| s.to_string_lossy().to_string()).unwrap_or_else(|| "bild".into());
+    let (w, h) = (img.width(), img.height());
+    let mut out = Vec::with_capacity(rects.len());
+    for (i, r) in rects.iter().enumerate() {
+        let Some((x, y, cw, ch)) = crop_bounds(r, w, h, pad) else { out.push(None); continue; };
+        let part = img.crop_imm(x, y, cw, ch).to_rgb8();
+        let label = if r.label.trim().is_empty() { String::new() } else { format!("_{}", safe_folder(&r.label).replace(' ', "_")) };
+        let mut dest = dir.join(format!("{}_{}{}.jpg", stem, i + 1, label));
+        let mut n = 2;
+        while dest.exists() {
+            dest = dir.join(format!("{}_{}{}_{}.jpg", stem, i + 1, label, n));
+            n += 1;
+        }
+        part.save_with_format(&dest, image::ImageFormat::Jpeg).map_err(|e| e.to_string())?;
+        out.push(Some(dest.to_string_lossy().to_string()));
+    }
+    Ok(out)
+}
+
+/// Schneidet Treffer als eigene JPEG-Dateien aus. Leerer Ordner: Zwischenablage
+/// im Cache der App. Liefert je Rechteck den Pfad oder null (zu klein).
+#[tauri::command]
+pub async fn apps_crop_image(app: tauri::AppHandle, src: String, rects: Vec<CropRect>, folder: String, padding: f64) -> Result<Vec<Option<String>>, String> {
+    let src = expand(&src);
+    if !src.is_file() { return Err(format!("Datei nicht gefunden: {}", src.display())); }
+    tauri::async_runtime::spawn_blocking(move || crop_blocking(&app, &src, &rects, &folder, padding))
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Modell fuer einen Lauf ins Hosting aufnehmen (ohne gleich zu laden).
 #[tauri::command]
 pub fn apps_ensure_hosted(
@@ -372,6 +440,17 @@ pub fn apps_api_info(app: tauri::AppHandle, state: tauri::State<'_, SharedHostin
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn ausschnitt_wird_begrenzt_und_vergroessert() {
+        let r = CropRect { x1: 10.0, y1: 20.0, x2: 60.0, y2: 70.0, normalized: false, label: String::new() };
+        assert_eq!(crop_bounds(&r, 100, 100, 0.0), Some((10, 20, 50, 50)));
+        assert_eq!(crop_bounds(&r, 100, 100, 0.1), Some((5, 15, 60, 60)));
+        let n = CropRect { x1: 0.5, y1: 0.5, x2: 1.2, y2: 1.0, normalized: true, label: String::new() };
+        assert_eq!(crop_bounds(&n, 200, 100, 0.0), Some((100, 50, 100, 50)));
+        let tiny = CropRect { x1: 5.0, y1: 5.0, x2: 5.5, y2: 9.0, normalized: false, label: String::new() };
+        assert_eq!(crop_bounds(&tiny, 100, 100, 0.0), None);
+    }
 
     #[test]
     fn ordnernamen_ohne_pfadzeichen() {

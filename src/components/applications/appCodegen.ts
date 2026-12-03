@@ -8,7 +8,7 @@
 
 import ftAppPy from './runtime/ft_app.py?raw';
 import {
-  fileSourceKey, incoming, isBatchInput, isInput, sortByKey, topoOrder,
+  descendants, fileSourceKey, incoming, isBatchInput, isInput, sortByKey, topoOrder,
   type AppDoc, type AppNode,
 } from './appModel';
 
@@ -101,6 +101,33 @@ function stepCode(doc: AppDoc, n: AppNode): string[] {
       L.push(`            on.add(${py(`${n.key}:yes`)} if ok else ${py(`${n.key}:no`)})`);
       break;
     }
+    case 'switch': {
+      const field = String(c.field ?? 'label');
+      const cases = (Array.isArray(c.cases) ? c.cases : []).map((x: { id: string; value?: string }) => ({ id: x.id, value: String(x.value ?? '') }));
+      say(`Nach Klasse verzweigen "${n.label}": ${field} = ${cases.map(x => x.value || '?').join(' | ') || '-'}, sonst anders`);
+      L.push(`    if ${cond}:`);
+      L.push(`        with ctx.step(${k}):`);
+      L.push(`            branch = switch_case(${pyValue({ field, cases }, 12)}, ${inp})`);
+      L.push(`            v[${k}] = dict(${inp}, branch="" if branch == "other" else fmt(${inp}.get(${py(field)})))`);
+      L.push(`            on.add(${py(`${n.key}:`)} + branch)`);
+      break;
+    }
+    case 'crop': {
+      const fileKey = fileSourceKey(doc, n.id);
+      const cfg = { which: c.which ?? 'all', minConfidence: Number(c.minConfidence) || 0, labels: String(c.labels ?? ''), padding: Number(c.padding) || 0, folder: String(c.folder ?? '') };
+      const below = [...descendants(doc, n.id)].map(id => doc.nodes.find(x => x.id === id)!.key);
+      say(`Treffer ausschneiden "${n.label}": jeder Ausschnitt laeuft einzeln durch ${cropFn(n)}()`);
+      L.push(`    if ${cond}:`);
+      L.push(`        parts = []`);
+      L.push(`        with ctx.step(${k}):`);
+      L.push(`            parts = ctx.crop(${k}, v.get(${py(fileKey ?? '')}, {}).get("file"), ${inp}, ${pyValue(cfg, 12)})`);
+      L.push(`            v[${k}] = {"count": len(parts), "text": str(len(parts))}`);
+      L.push(`        for part in parts:`);
+      L.push(`            with ctx.part_of(part["index"]):`);
+      L.push(`                sub = ${cropFn(n)}({**v, ${k}: part}, on | {${k}}, ctx)`);
+      L.push(`            v.update({x: sub[x] for x in ${JSON.stringify(below).replace(/,/g, ', ')} if x in sub})`);
+      break;
+    }
     case 'template':
       say(`Textvorlage "${n.label}"`);
       L.push(`    if ${cond}:`);
@@ -136,6 +163,34 @@ function stepCode(doc: AppDoc, n: AppNode): string[] {
   return L;
 }
 
+function cropFn(n: AppNode): string {
+  return `each_${n.key.replace(/[^A-Za-z0-9_]/g, '_')}`;
+}
+
+/** Schritte einer Ebene: oben alle, in each_<crop> nur die unter dem Ausschnitt.
+ *  Was unter einem Ausschnitt haengt, laeuft auf dieser Ebene nicht (wie in der App). */
+function levelSteps(doc: AppDoc, order: AppNode[], scope: Set<string> | null, fns: string[]): string[] {
+  const skip = new Set<string>();
+  const out: string[] = [];
+  for (const n of order) {
+    if (scope && !scope.has(n.id)) continue;
+    if (skip.has(n.id)) continue;
+    const code = stepCode(doc, n);
+    if (code.length) out.push(code.join('\n'));
+    if (n.type === 'crop' && incoming(doc, n.id).length) {
+      const below = descendants(doc, n.id);
+      for (const id of below) skip.add(id);
+      const inner = levelSteps(doc, order, below, fns);
+      fns.push(`def ${cropFn(n)}(v, on, ctx):
+    """Ein Ausschnitt aus "${comment(n.label).replace(/"/g, "'")}": v[${py(n.key)}] ist das ausgeschnittene Bild."""
+${inner.join('\n\n') || '    pass'}
+
+    return v`);
+    }
+  }
+  return out;
+}
+
 /** Beschreibung von Eingaben und Ausgaben fuer ft_app.py */
 export function workflowMeta(doc: AppDoc): Record<string, unknown> {
   const order = topoOrder(doc) ?? doc.nodes;
@@ -143,7 +198,7 @@ export function workflowMeta(doc: AppDoc): Record<string, unknown> {
     const base: Record<string, unknown> = { key: n.key, type: n.type, label: n.label };
     if (n.type === 'input.text') base.default = n.config.default ?? '';
     if (n.type === 'input.file') { base.accept = n.config.accept ?? 'any'; base.default = n.config.default ?? ''; }
-    if (n.type === 'input.folder') Object.assign(base, { path: n.config.path ?? '', accept: n.config.accept ?? 'any', recursive: !!n.config.recursive, limit: Number(n.config.limit) || 0 });
+    if (n.type === 'input.folder') Object.assign(base, { path: n.config.path ?? '', accept: n.config.accept ?? 'any', recursive: !!n.config.recursive, limit: Number(n.config.limit) || 0, watch: !!n.config.watch, interval: Math.max(5, Number(n.config.interval) || 15) });
     if (n.type === 'input.table') Object.assign(base, { path: n.config.path ?? '', column: n.config.column ?? '' });
     return base;
   });
@@ -159,7 +214,9 @@ export function workflowMeta(doc: AppDoc): Record<string, unknown> {
 
 export function generateAppPy(doc: AppDoc): string {
   const order = topoOrder(doc) ?? doc.nodes;
-  const steps = order.map(n => stepCode(doc, n)).filter(l => l.length).map(l => l.join('\n'));
+  const fns: string[] = [];
+  const steps = levelSteps(doc, order, null, fns);
+  const hasFolder = order.some(n => n.type === 'input.folder');
   const desc = doc.description.trim() ? `\n${doc.description.trim().replace(/"""/g, "'''")}\n` : '';
   const first = (workflowMeta(doc).inputs as { key: string; type: string }[])[0];
   const example = !first ? '' : first.type === 'input.folder' ? 'python app.py /pfad/zum/ordner'
@@ -170,10 +227,10 @@ export function generateAppPy(doc: AppDoc): string {
 ${desc}
   ${example || 'python app.py'}
   python app.py --help          alle Eingaben
-  python app.py --serve         Web-Oberflaeche + JSON-API auf http://127.0.0.1:8765
+  python app.py --serve         Web-Oberflaeche + JSON-API auf http://127.0.0.1:8765${hasFolder ? '\n  python app.py --watch         Ordner beobachten: jede neue Datei laeuft durch' : ''}
 """
 
-from ft_app import App, compare, main_text, pick, render
+from ft_app import App, compare, fmt, main_text, pick, render, switch_case
 
 WORKFLOW = ${pyValue(workflowMeta(doc))}
 
@@ -190,7 +247,7 @@ def run(inputs, ctx):
 ${steps.join('\n\n')}
 
     return v
-
+${fns.map(f => `\n\n${f}\n`).join('')}
 
 if __name__ == "__main__":
     raise SystemExit(App(__file__, WORKFLOW).main(run))
@@ -213,7 +270,7 @@ Modelle stehen dort in der Liste und werden bei der ersten Anfrage geladen.
 Der Zugriffsschluessel liegt in \`.frametrain_token\` (oder Umgebungsvariable
 \`FRAMETRAIN_API_TOKEN\`). Gib diese Datei nicht weiter.
 
-Ausser Python 3.8+ wird nichts gebraucht.`
+${doc.nodes.some(n => n.type === 'crop') ? 'Ausser Python 3.8+ wird nur Pillow gebraucht (`pip install pillow`), um Treffer auszuschneiden.' : 'Ausser Python 3.8+ wird nichts gebraucht.'}`
     : `## Eigenstaendig
 
 Die Modelle liegen in \`models/\`, die Modell-Server in \`runtime/\`. FrameTrain wird
@@ -239,7 +296,7 @@ Modelle: ${models.map(m => `${m.label}${m.config.modelName ? ` (${m.config.model
 python app.py --help
 ${meta.inputs[0] ? `python app.py --${meta.inputs[0].key} ...` : 'python app.py'}
 python app.py --json ...          # Ergebnis als JSON
-python app.py --serve             # Web-Oberflaeche auf http://127.0.0.1:8765
+python app.py --serve             # Web-Oberflaeche auf http://127.0.0.1:8765${meta.inputs.some(i => i.type === 'input.folder') ? '\npython app.py --watch             # Ordner beobachten, jede neue Datei laeuft durch (Strg+C beendet)' : ''}
 \`\`\`
 
 Eingaben:
@@ -266,7 +323,10 @@ ${modeText}
 }
 
 export function generateRequirements(doc: AppDoc, mode: ExportMode, servers: string[] = []): string {
-  if (mode === 'api') return '# Keine Pakete noetig: die Modelle laufen in FrameTrain.\n';
+  const crop = doc.nodes.some(n => n.type === 'crop');
+  if (mode === 'api') return crop
+    ? '# Die Modelle laufen in FrameTrain. Pillow schneidet die Treffer aus.\npillow\n'
+    : '# Keine Pakete noetig: die Modelle laufen in FrameTrain.\n';
   const reqs = new Set(MODALITY_REQS);
   if (servers.includes('yolo')) reqs.add('ultralytics');
   if (doc.nodes.some(n => n.type === 'model' && /embed|sentence/i.test(String(n.config.modelName)))) reqs.add('sentence-transformers');

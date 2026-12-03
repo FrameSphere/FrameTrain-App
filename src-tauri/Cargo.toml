@@ -44,6 +44,10 @@ urlencoding = "2.1"
 # Bereits als transitive Abhaengigkeit im Lockfile, kostet keinen neuen Download.
 sha2 = "0.10"
 
+# Applications: Treffer einer Objekterkennung als eigene Bilder ausschneiden.
+# Schon transitiv im Lockfile (ueber tauri), hier mit JPEG/WebP-Lesern.
+image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
+
 # Sichere Ablage von API-Keys im OS-Schluesselbund (macOS Keychain / Windows Credential Manager).
 # Native Backends fuer die tatsaechlich ausgelieferten Plattformen.
 keyring = { version = "3", features = ["apple-native", "windows-native"] }

@@ -4,7 +4,7 @@
 
 import { joinQuotedLines, splitDelimitedLine } from '../csvRows';
 import {
-  ACCEPT_EXT, compare, fileSourceKey, flattenRow, incoming, isBatchInput, isInput, mainText, modelValue,
+  ACCEPT_EXT, compare, cropRects, descendants, fileSourceKey, switchCase, type CropRect, flattenRow, incoming, isBatchInput, isInput, mainText, modelValue,
   renderTemplate, sortByKey, toCsv, topoOrder, validateApp,
   type AppDoc, type AppNode, type CondOp, type FileAccept, type Handle, type Val,
 } from './appModel';
@@ -33,6 +33,8 @@ export interface AppRuntime {
   writeText(path: string, content: string, append: boolean, header?: string): Promise<void>;
   /** Kopiert src nach folder/sub und liefert den Zielpfad */
   copyFile(src: string, folder: string, sub: string): Promise<string>;
+  /** Schneidet Rechtecke als JPEG aus (leerer Ordner: Zwischenablage); null = zu klein */
+  cropImage(src: string, rects: CropRect[], folder: string, padding: number): Promise<(string | null)[]>;
 }
 
 /** Eingaben eines Laufs je Baustein-Schluessel (Text, Datei oder Pfad-Override) */
@@ -68,6 +70,8 @@ export interface RunOptions {
   onStart?: (total: number) => void;
   onNode?: (itemIndex: number, key: string, state: 'running' | 'done' | 'error') => void;
   onItem?: (item: ItemResult, done: number, total: number) => void;
+  /** Nur diese Dateien statt des ganzen Ordners (Ordner beobachten) */
+  files?: string[];
 }
 
 interface Item { name: string; value: Val }
@@ -97,12 +101,12 @@ export function tableColumn(columns: string[], wanted: string): string | null {
     ?? (/^\d+$/.test(w) ? columns[Number(w) - 1] ?? null : null);
 }
 
-async function batchItems(node: AppNode, inputs: RunInputs, rt: AppRuntime): Promise<Item[]> {
+async function batchItems(node: AppNode, inputs: RunInputs, rt: AppRuntime, given?: string[]): Promise<Item[]> {
   const override = inputs[node.key]?.text?.trim() || inputs[node.key]?.file?.trim();
   if (node.type === 'input.folder') {
     const path = override || String(node.config.path ?? '');
     const exts = ACCEPT_EXT[(node.config.accept ?? 'any') as FileAccept] ?? [];
-    let files = await rt.listFolder(path, exts, !!node.config.recursive);
+    let files = given ?? await rt.listFolder(path, exts, !!node.config.recursive);
     const limit = Number(node.config.limit) || 0;
     if (limit > 0) files = files.slice(0, limit);
     return files.map(f => ({ name: basename(f), value: { file: f, name: basename(f) } }));
@@ -141,7 +145,7 @@ export async function runApp(doc: AppDoc, inputs: RunInputs, rt: AppRuntime, opt
 
   let items: Item[];
   try {
-    items = batchNode ? await batchItems(batchNode, inputs, rt) : [{ name: '', value: {} }];
+    items = batchNode ? await batchItems(batchNode, inputs, rt, opts.files) : [{ name: '', value: {} }];
   } catch (e) {
     summary.fatal = errorText(e);
     return summary;
@@ -155,6 +159,9 @@ export async function runApp(doc: AppDoc, inputs: RunInputs, rt: AppRuntime, opt
   for (const n of order) if (isInput(n.type) && !isBatchInput(n.type)) fixed[n.key] = singleValue(n, inputs);
 
   const tables = new Map<string, Record<string, unknown>[]>();
+  const cropSource = new Map<string, string | null>();
+  const cropBelow = new Map<string, Set<string>>();
+  for (const n of order) if (n.type === 'crop') { cropSource.set(n.key, fileSourceKey(doc, n.id)); cropBelow.set(n.id, descendants(doc, n.id)); }
   const sortFile = new Map<string, { fileKey: string | null; byKey: string | null }>();
   for (const n of order) {
     if (n.type === 'output.table') tables.set(n.key, []);
@@ -169,80 +176,124 @@ export async function runApp(doc: AppDoc, inputs: RunInputs, rt: AppRuntime, opt
     const flags = new Map<string, Set<Handle>>();
     const res: ItemResult = { index: idx, name: item.name, values, ran: [], errors: {}, results: [], ms: 0 };
 
-    for (const node of order) {
-      if (opts.signal?.aborted) break;
-      let input: Val | undefined;
-      if (!isInput(node.type)) {
-        const edge = incoming(doc, node.id).find(e => flags.get(e.source)?.has(e.sourceHandle));
-        if (!edge) continue;
-        input = values[doc.nodes.find(n => n.id === edge.source)!.key];
-      }
-      opts.onNode?.(idx, node.key, 'running');
-      try {
-        const c = node.config;
-        let out: Handle = 'out';
-        switch (node.type) {
-          case 'input.text':
-          case 'input.file':
-            values[node.key] = fixed[node.key];
-            break;
-          case 'input.folder':
-          case 'input.table':
-            values[node.key] = item.value;
-            break;
-          case 'model': {
-            const req: InferRequest = {};
-            const file = typeof input?.file === 'string' ? input.file : '';
-            if (file) req.file = file; else req.text = typeof input?.text === 'string' ? input.text : mainText(input);
-            const q = String(c.question ?? '').trim();
-            if (q) req.question = renderTemplate(q, values, input);
-            const params: Record<string, unknown> = {};
-            if (Number(c.maxTokens) > 0) params.max_new_tokens = Number(c.maxTokens);
-            if (typeof c.temperature === 'number') params.temperature = c.temperature;
-            if (Object.keys(params).length) req.params = params;
-            values[node.key] = modelValue(await rt.infer(node, req));
-            break;
-          }
-          case 'condition': {
-            const pass = compare(input?.[String(c.field ?? 'label')], (c.op ?? 'eq') as CondOp, String(c.value ?? ''));
-            values[node.key] = { ...(input ?? {}), passed: pass };
-            out = pass ? 'yes' : 'no';
-            break;
-          }
-          case 'template':
-            values[node.key] = { text: renderTemplate(String(c.template ?? ''), values, input) };
-            break;
-          case 'output.result': {
-            const text = mainText(input);
-            values[node.key] = { text };
-            res.results.push({ key: node.key, label: node.label, text });
-            break;
-          }
-          case 'output.table': {
-            const row = { item: item.name, ...flattenRow(orderKeys, values) };
-            tables.get(node.key)!.push(row);
-            values[node.key] = { text: String(c.path ?? '') };
-            break;
-          }
-          case 'output.sort': {
-            const { fileKey, byKey } = sortFile.get(node.key)!;
-            const src = fileKey ? values[fileKey]?.file : undefined;
-            if (typeof src !== 'string' || !src) throw new Error('no-file');
-            const label = mainText(byKey ? { label: values[byKey]?.label } : undefined) || 'unlabeled';
-            const dest = await rt.copyFile(src, String(c.folder ?? ''), label);
-            summary.sorted++;
-            values[node.key] = { file: dest, text: label };
-            break;
-          }
+    // Ein Durchgang ab Position `from`. Hinter "Treffer ausschneiden" laeuft der
+    // Rest einmal je Ausschnitt (Teil "#1", "#2" …); Bausteine, die nicht hinter
+    // dem Ausschnitt liegen, laufen dabei nicht noch einmal.
+    const exec = async (from: number, values: Record<string, Val>, flags: Map<string, Set<Handle>>, part: string, only: Set<string> | null) => {
+      const skip = new Set<string>();
+      for (let i = from; i < order.length; i++) {
+        const node = order[i];
+        if (opts.signal?.aborted) break;
+        if (skip.has(node.id) || (only && !only.has(node.id))) continue;
+        let input: Val | undefined;
+        if (!isInput(node.type)) {
+          const edge = incoming(doc, node.id).find(e => flags.get(e.source)?.has(e.sourceHandle));
+          if (!edge) continue;
+          input = values[doc.nodes.find(n => n.id === edge.source)!.key];
         }
-        flags.set(node.id, new Set([out]));
-        res.ran.push(node.key);
-        opts.onNode?.(idx, node.key, 'done');
-      } catch (e) {
-        res.errors[node.key] = errorText(e);
-        opts.onNode?.(idx, node.key, 'error');
+        opts.onNode?.(idx, node.key, 'running');
+        try {
+          const c = node.config;
+          let out: Handle = 'out';
+          switch (node.type) {
+            case 'input.text':
+            case 'input.file':
+              values[node.key] = fixed[node.key];
+              break;
+            case 'input.folder':
+            case 'input.table':
+              values[node.key] = item.value;
+              break;
+            case 'model': {
+              const req: InferRequest = {};
+              const file = typeof input?.file === 'string' ? input.file : '';
+              if (file) req.file = file; else req.text = typeof input?.text === 'string' ? input.text : mainText(input);
+              const q = String(c.question ?? '').trim();
+              if (q) req.question = renderTemplate(q, values, input);
+              const params: Record<string, unknown> = {};
+              if (Number(c.maxTokens) > 0) params.max_new_tokens = Number(c.maxTokens);
+              if (typeof c.temperature === 'number') params.temperature = c.temperature;
+              if (Object.keys(params).length) req.params = params;
+              values[node.key] = modelValue(await rt.infer(node, req));
+              break;
+            }
+            case 'condition': {
+              const pass = compare(input?.[String(c.field ?? 'label')], (c.op ?? 'eq') as CondOp, String(c.value ?? ''));
+              values[node.key] = { ...(input ?? {}), passed: pass };
+              out = pass ? 'yes' : 'no';
+              break;
+            }
+            case 'switch': {
+              out = switchCase(node, input);
+              values[node.key] = { ...(input ?? {}), branch: out === 'other' ? '' : String(input?.[String(c.field ?? 'label')] ?? '') };
+              break;
+            }
+            case 'crop': {
+              const srcKey = cropSource.get(node.key) ?? null;
+              const src = srcKey ? values[srcKey]?.file : undefined;
+              if (typeof src !== 'string' || !src) throw new Error('no-file');
+              const rects = cropRects(input, c);
+              const paths = rects.length ? await rt.cropImage(src, rects, String(c.folder ?? ''), Number(c.padding) || 0) : [];
+              const parts = rects.map((r, k) => ({ r, path: paths[k], k })).filter(p => typeof p.path === 'string');
+              values[node.key] = { count: parts.length, text: String(parts.length) };
+              flags.set(node.id, new Set());
+              res.ran.push(node.key);
+              opts.onNode?.(idx, node.key, 'done');
+              const below = cropBelow.get(node.id)!;
+              for (const id of below) skip.add(id);
+              for (const p of parts) {
+                if (opts.signal?.aborted) break;
+                const name = basename(p.path as string);
+                const v2: Record<string, Val> = { ...values, [node.key]: {
+                  file: p.path, name, label: p.r.label, text: p.r.label,
+                  ...(p.r.confidence !== null ? { confidence: p.r.confidence } : {}), index: p.k + 1, count: parts.length,
+                } };
+                const f2 = new Map(flags);
+                f2.set(node.id, new Set(['out']));
+                await exec(i + 1, v2, f2, `${part}#${p.k + 1}`, below);
+                Object.assign(values, Object.fromEntries([...below].map(id => {
+                  const key = doc.nodes.find(n => n.id === id)!.key;
+                  return [key, v2[key]];
+                }).filter(([, v]) => v !== undefined)));
+              }
+              continue;
+            }
+            case 'template':
+              values[node.key] = { text: renderTemplate(String(c.template ?? ''), values, input) };
+              break;
+            case 'output.result': {
+              const text = mainText(input);
+              values[node.key] = { text };
+              res.results.push({ key: node.key, label: part ? `${node.label} ${part}` : node.label, text });
+              break;
+            }
+            case 'output.table': {
+              const row = { item: item.name + (part ? ` ${part}` : ''), ...flattenRow(orderKeys, values) };
+              tables.get(node.key)!.push(row);
+              values[node.key] = { text: String(c.path ?? '') };
+              break;
+            }
+            case 'output.sort': {
+              const { fileKey, byKey } = sortFile.get(node.key)!;
+              const src = fileKey ? values[fileKey]?.file : undefined;
+              if (typeof src !== 'string' || !src) throw new Error('no-file');
+              const label = mainText(byKey ? { label: values[byKey]?.label } : undefined) || 'unlabeled';
+              const dest = await rt.copyFile(src, String(c.folder ?? ''), label);
+              summary.sorted++;
+              values[node.key] = { file: dest, text: label };
+              break;
+            }
+          }
+          flags.set(node.id, new Set([out]));
+          res.ran.push(node.key);
+          opts.onNode?.(idx, node.key, 'done');
+        } catch (e) {
+          res.errors[node.key] = (res.errors[node.key] ? `${res.errors[node.key]}; ` : '') + (part ? `${part}: ` : '') + errorText(e);
+          opts.onNode?.(idx, node.key, 'error');
+        }
       }
-    }
+    };
+    await exec(0, values, flags, '', null);
 
     res.ms = Date.now() - t0;
     if (!res.name) res.name = mainText(Object.values(fixed)[0]).slice(0, 60);

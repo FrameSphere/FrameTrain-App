@@ -1,14 +1,14 @@
 // Ein Baustein auf der Flaeche: Symbol, Name, Kurzfassung der Einstellung,
 // im Testlauf Zustand und letzter Wert.
 
-import { memo } from 'react';
-import { Handle, Position, type NodeProps } from '@xyflow/react';
+import { memo, useEffect } from 'react';
+import { Handle, Position, useUpdateNodeInternals, type NodeProps } from '@xyflow/react';
 import {
-  Braces, File, FileSpreadsheet, FolderInput, FolderTree, Layers, Loader2, MessageSquareText, Split, Table, Type,
+  Braces, Crop, File, FileSpreadsheet, GitFork, FolderInput, FolderTree, Layers, Loader2, MessageSquareText, Split, Table, Type,
   type LucideIcon,
 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
-import { NODE_GROUP, isInput, type AppNode, type NodeType } from './appModel';
+import { NODE_GROUP, isInput, switchCases, type AppNode, type NodeType } from './appModel';
 import { basename } from './appEngine';
 
 export const NODE_ICON: Record<NodeType, LucideIcon> = {
@@ -18,6 +18,8 @@ export const NODE_ICON: Record<NodeType, LucideIcon> = {
   'input.table': Table,
   model: Layers,
   condition: Split,
+  switch: GitFork,
+  crop: Crop,
   template: Braces,
   'output.result': MessageSquareText,
   'output.table': FileSpreadsheet,
@@ -43,6 +45,11 @@ export function nodeSummary(n: AppNode, t: (k: string, p?: Record<string, string
     case 'input.table': return c.path ? `${basename(c.path)}${c.column ? ` · ${t('applications.summary.column', { column: c.column })}` : ''}` : t('applications.summary.chooseTable');
     case 'model': return c.modelName ? `${c.modelName}${c.versionName ? ` · ${c.versionName}` : ''}` : t('applications.summary.chooseModel');
     case 'condition': return `${c.field ?? 'label'} ${OP_SYMBOL[c.op] ?? c.op}${c.op === 'empty' || c.op === 'notempty' ? '' : ` ${c.value ?? ''}`}`;
+    case 'switch': return switchCases(n).length ? `${c.field ?? 'label'}: ${switchCases(n).map(k => k.value || '?').join(' · ')}` : t('applications.summary.addCases');
+    case 'crop': {
+      const which = t(`applications.crop.which_${c.which ?? 'all'}`);
+      return c.labels ? `${which} · ${c.labels}` : which;
+    }
     case 'template': return String(c.template ?? '').replace(/\s+/g, ' ').slice(0, 42);
     case 'output.result': return t('applications.summary.everything');
     case 'output.table': return c.path ? basename(c.path) : t('applications.summary.choosePath');
@@ -64,11 +71,17 @@ function AppNodeViewImpl({ data, selected }: NodeProps) {
   const tint = GROUP_TINT[NODE_GROUP[node.type]];
   const ring = state === 'running' ? 'var(--ft-out)' : state === 'error' ? 'var(--ft-bad)' : selected ? 'var(--ft-accent)' : issue ? 'var(--ft-warn)' : 'var(--ft-line-strong)';
   const isCond = node.type === 'condition';
+  const cases = node.type === 'switch' ? switchCases(node) : [];
+  const outs = node.type === 'switch' ? [...cases.map(k => ({ id: k.id, label: k.value || '?' })), { id: 'other', label: t('applications.summary.other') }] : [];
+  const width = Math.max(220, outs.length * 72);
+  const updateInternals = useUpdateNodeInternals();
+  const handleKey = outs.map(o => o.id).join('|');
+  useEffect(() => { if (node.type === 'switch') updateInternals(node.id); }, [handleKey, node.id, node.type, updateInternals]);
 
   return (
     <div
-      className="rounded-[12px] w-[220px] px-3 py-2.5 transition-[border-color] duration-150"
-      style={{ background: 'var(--ft-panel-2)', border: `1px solid ${ring}`, boxShadow: selected ? '0 0 0 3px color-mix(in srgb, var(--ft-accent) 22%, transparent)' : undefined }}
+      className="rounded-[12px] px-3 py-2.5 transition-[border-color] duration-150"
+      style={{ width, background: 'var(--ft-panel-2)', border: `1px solid ${ring}`, boxShadow: selected ? '0 0 0 3px color-mix(in srgb, var(--ft-accent) 22%, transparent)' : undefined }}
       data-testid={`app-node-${node.key}`}
     >
       {!isInput(node.type) && <Handle type="target" position={Position.Top} className="ft-app-handle" />}
@@ -95,6 +108,17 @@ function AppNodeViewImpl({ data, selected }: NodeProps) {
           <div className="flex justify-between text-[10.5px] mt-1 px-[17%]">
             <span style={{ color: 'var(--ft-ok)' }}>{t('applications.summary.yes')}</span>
             <span style={{ color: 'var(--ft-warn)' }}>{t('applications.summary.no')}</span>
+          </div>
+        </>
+      ) : node.type === 'switch' ? (
+        <>
+          {outs.map((o, i) => (
+            <Handle key={o.id} id={o.id} type="source" position={Position.Bottom} className="ft-app-handle" style={{ left: `${((i + 0.5) / outs.length) * 100}%` }} />
+          ))}
+          <div className="flex text-[10.5px] mt-1">
+            {outs.map(o => (
+              <span key={o.id} className="flex-1 text-center truncate px-0.5" style={{ color: o.id === 'other' ? 'var(--ft-warn)' : 'var(--ft-series-4)' }} title={o.label}>{o.label}</span>
+            ))}
           </div>
         </>
       ) : node.type.startsWith('output.') ? null : (

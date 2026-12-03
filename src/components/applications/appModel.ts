@@ -9,11 +9,12 @@
 export type NodeType =
   | 'input.text' | 'input.file' | 'input.folder' | 'input.table'
   | 'model'
-  | 'condition' | 'template'
+  | 'condition' | 'switch' | 'crop' | 'template'
   | 'output.result' | 'output.table' | 'output.sort';
 
 export type NodeGroup = 'input' | 'model' | 'logic' | 'output';
-export type Handle = 'out' | 'yes' | 'no';
+/** 'out', 'yes'/'no' (Bedingung) oder die id eines Falls bzw. 'other' (Nach Klasse verzweigen) */
+export type Handle = string;
 
 export interface AppNode {
   id: string;
@@ -65,6 +66,8 @@ export const NODE_GROUP: Record<NodeType, NodeGroup> = {
   'input.table': 'input',
   model: 'model',
   condition: 'logic',
+  switch: 'logic',
+  crop: 'logic',
   template: 'logic',
   'output.result': 'output',
   'output.table': 'output',
@@ -74,7 +77,7 @@ export const NODE_GROUP: Record<NodeType, NodeGroup> = {
 export const PALETTE: { group: NodeGroup; types: NodeType[] }[] = [
   { group: 'input', types: ['input.text', 'input.file', 'input.folder', 'input.table'] },
   { group: 'model', types: ['model'] },
-  { group: 'logic', types: ['condition', 'template'] },
+  { group: 'logic', types: ['condition', 'switch', 'crop', 'template'] },
   { group: 'output', types: ['output.result', 'output.table', 'output.sort'] },
 ];
 
@@ -91,6 +94,8 @@ export function defaultConfig(type: NodeType): Record<string, any> {
     case 'input.table': return { path: '', column: '' };
     case 'model': return { modelId: '', versionId: '', modelName: '', versionName: '', question: '', maxTokens: 0, temperature: null };
     case 'condition': return { field: 'confidence', op: 'gte', value: '0.8' };
+    case 'switch': return { field: 'label', cases: [] };
+    case 'crop': return { which: 'all', minConfidence: 0, labels: '', padding: 0.05, folder: '' };
     case 'template': return { template: '{{input}}' };
     case 'output.result': return {};
     case 'output.table': return { path: '', format: 'csv', append: false };
@@ -197,15 +202,27 @@ export function ancestors(doc: Pick<AppDoc, 'nodes' | 'edges'>, id: string): App
 
 /** Welcher Baustein liefert die Datei, die "Nach Klasse sortieren" kopiert? */
 export function fileSourceKey(doc: Pick<AppDoc, 'nodes' | 'edges'>, id: string): string | null {
-  const a = ancestors(doc, id).find(n => n.type === 'input.file' || n.type === 'input.folder');
+  const a = ancestors(doc, id).find(n => n.type === 'input.file' || n.type === 'input.folder' || n.type === 'crop');
   return a?.key ?? null;
 }
 
-/** Nach welchem Ergebnis sortiert wird: eingestellt oder das naechste Modell davor */
+/** Alle Bausteine hinter `id` (ohne ihn selbst) */
+export function descendants(doc: Pick<AppDoc, 'nodes' | 'edges'>, id: string): Set<string> {
+  const out = new Set<string>();
+  const queue = [id];
+  while (queue.length) {
+    const cur = queue.shift()!;
+    for (const e of doc.edges) if (e.source === cur && !out.has(e.target)) { out.add(e.target); queue.push(e.target); }
+  }
+  return out;
+}
+
+/** Nach welchem Ergebnis sortiert wird: eingestellt oder das naechste Modell (oder der naechste Ausschnitt) davor */
 export function sortByKey(doc: Pick<AppDoc, 'nodes' | 'edges'>, node: AppNode): string | null {
   const by = String(node.config.by ?? '').trim();
   if (by && doc.nodes.some(n => n.key === by)) return by;
-  return ancestors(doc, node.id).find(n => n.type === 'model')?.key ?? null;
+  // Hinter einem Ausschnitt zaehlt dessen Klasse, nicht die des ganzen Bildes
+  return ancestors(doc, node.id).find(n => n.type === 'model' || n.type === 'crop')?.key ?? null;
 }
 
 // ── Pruefung ─────────────────────────────────────────────────────────────
@@ -237,6 +254,14 @@ export function validateApp(doc: Pick<AppDoc, 'nodes' | 'edges'>): Issue[] {
         else if (!String(c.column ?? '').trim()) add(n.id, 'error', 'tableColumn');
         break;
       case 'model': if (!c.versionId) add(n.id, 'error', 'noModel'); break;
+      case 'switch':
+        if (!switchCases(n).length) add(n.id, 'error', 'switchNoCases');
+        else if (switchCases(n).some(k => !k.value.trim())) add(n.id, 'warn', 'switchEmptyCase');
+        break;
+      case 'crop':
+        if (!ancestors(doc, n.id).some(a => a.type === 'model')) add(n.id, 'error', 'cropNoModel');
+        if (!fileSourceKey(doc, n.id)) add(n.id, 'error', 'cropNoFile');
+        break;
       case 'template': if (!String(c.template ?? '').trim()) add(n.id, 'error', 'emptyTemplate'); break;
       case 'output.table': if (!String(c.path ?? '').trim()) add(n.id, 'error', 'outputPath'); break;
       case 'output.sort':
@@ -399,4 +424,63 @@ export function emptyDoc(name: string): AppDoc {
 export function chainSummary(doc: Pick<AppDoc, 'nodes' | 'edges'>, max = 5): string[] {
   const order = topoOrder(doc) ?? doc.nodes;
   return order.slice(0, max).map(n => n.label);
+}
+
+// ── Nach Klasse verzweigen ───────────────────────────────────────────────
+
+export interface SwitchCase { id: string; value: string }
+
+export function switchCases(node: Pick<AppNode, 'config'>): SwitchCase[] {
+  const raw = Array.isArray(node.config.cases) ? node.config.cases : [];
+  return raw.filter((c: unknown): c is SwitchCase => !!c && typeof (c as SwitchCase).id === 'string')
+    .map((c: SwitchCase) => ({ id: c.id, value: String(c.value ?? '') }));
+}
+
+/** Ausgaenge eines Verzweigungs-Bausteins: je Fall einer, dazu "Sonst" */
+export function switchHandles(node: Pick<AppNode, 'config'>): string[] {
+  return [...switchCases(node).map(c => c.id), 'other'];
+}
+
+/** Welcher Ausgang passt zum Wert? Erster Fall mit gleichem Text (ohne Gross/Klein), sonst 'other'. */
+export function switchCase(node: Pick<AppNode, 'config'>, input: Val | undefined): string {
+  const actual = fmtValue(input?.[String(node.config.field ?? 'label')]).trim().toLowerCase();
+  const hit = switchCases(node).find(c => c.value.trim() && c.value.trim().toLowerCase() === actual);
+  return hit?.id ?? 'other';
+}
+
+// ── Treffer ausschneiden ─────────────────────────────────────────────────
+
+/** Rechteck zum Ausschneiden: Pixel (YOLO: x1..y2) oder 0..1 (Synapse: Mitte + Groesse) */
+export interface CropRect { x1: number; y1: number; x2: number; y2: number; normalized: boolean; label: string; confidence: number | null }
+
+export function boxRect(b: Record<string, unknown>): CropRect | null {
+  const num = (x: unknown) => (typeof x === 'number' && Number.isFinite(x) ? x : null);
+  const label = String(b.label ?? b.class ?? b.name ?? '');
+  const confidence = num(b.confidence) ?? num(b.score);
+  if ([b.x1, b.y1, b.x2, b.y2].every(x => num(x) !== null)) {
+    return { x1: b.x1 as number, y1: b.y1 as number, x2: b.x2 as number, y2: b.y2 as number, normalized: false, label, confidence };
+  }
+  if (Array.isArray(b.box) && b.box.length === 4 && b.box.every(x => num(x) !== null)) {
+    const [cx, cy, w, h] = b.box as number[];
+    return { x1: cx - w / 2, y1: cy - h / 2, x2: cx + w / 2, y2: cy + h / 2, normalized: true, label, confidence };
+  }
+  if ([b.xmin, b.ymin, b.xmax, b.ymax].every(x => num(x) !== null)) {
+    return { x1: b.xmin as number, y1: b.ymin as number, x2: b.xmax as number, y2: b.ymax as number, normalized: false, label, confidence };
+  }
+  return null;
+}
+
+/** Welche Treffer ausgeschnitten werden (Filter nach Klasse und Sicherheit, dann alle/bester/groesster) */
+export function cropRects(value: Val | undefined, config: Record<string, any>): CropRect[] {
+  const boxes = Array.isArray(value?.boxes) ? (value!.boxes as Record<string, unknown>[]) : [];
+  const min = Number(config.minConfidence) || 0;
+  const wanted = String(config.labels ?? '').split(',').map(x => x.trim().toLowerCase()).filter(Boolean);
+  const rects = boxes.map(b => boxRect(b ?? {})).filter((r): r is CropRect => !!r)
+    .filter(r => (r.confidence ?? 1) >= min)
+    .filter(r => !wanted.length || wanted.includes(r.label.toLowerCase()));
+  if (!rects.length) return [];
+  const area = (r: CropRect) => Math.abs((r.x2 - r.x1) * (r.y2 - r.y1));
+  if (config.which === 'best') return [rects.reduce((a, b) => ((b.confidence ?? 0) > (a.confidence ?? 0) ? b : a))];
+  if (config.which === 'largest') return [rects.reduce((a, b) => (area(b) > area(a) ? b : a))];
+  return rects;
 }

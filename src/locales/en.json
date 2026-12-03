@@ -5396,7 +5396,9 @@
       "template": "Text template",
       "output_result": "Result",
       "output_table": "Save CSV/JSON",
-      "output_sort": "Sort by class"
+      "output_sort": "Sort by class",
+      "switch": "Branch by class",
+      "crop": "Crop detections"
     },
     "nodeHint": {
       "input_text": "Text entered on every start",
@@ -5408,7 +5410,9 @@
       "template": "Compose text from values",
       "output_result": "The application's answer",
       "output_table": "All passes into one file",
-      "output_sort": "Copy the file into a folder per class"
+      "output_sort": "Copy the file into a folder per class",
+      "switch": "One output per class, plus Other",
+      "crop": "Pass on every detected object as its own image"
     },
     "summary": {
       "textInput": "on every start",
@@ -5420,7 +5424,9 @@
       "column": "Column {column}",
       "everything": "shows the main text",
       "yes": "yes",
-      "no": "no"
+      "no": "no",
+      "addCases": "Add cases",
+      "other": "Other"
     },
     "accept": {
       "image": "Images",
@@ -5509,7 +5515,7 @@
       "tableCols": "One row per pass with all values up to here.",
       "sortFolder": "Target folder",
       "sortBy": "Sort by",
-      "sortByAuto": "Nearest model before",
+      "sortByAuto": "Nearest model or crop before",
       "sortHint": "Copies the input file into a subfolder named after the class. Nothing is overwritten.",
       "resultHint": "Shows the previous step's text in the test run and prints it in the exported program.",
       "choose": "Choose",
@@ -5530,7 +5536,11 @@
       "outputPath": "Target file missing.",
       "sortFolder": "Target folder missing.",
       "sortNoFile": "Needs a file or folder input before it.",
-      "sortNoModel": "Needs a model before it."
+      "sortNoModel": "Needs a model before it.",
+      "switchNoCases": "Add at least one case.",
+      "switchEmptyCase": "A case has no value and never matches.",
+      "cropNoModel": "Needs a detection model before it that returns boxes.",
+      "cropNoFile": "Needs a file or folder input with the image before it."
     },
     "run": {
       "title": "Test run",
@@ -5611,6 +5621,41 @@
       "open": "Open",
       "newApp": "New application",
       "import": "Import workflow.json"
+    },
+    "crop": {
+      "which": "Which detections",
+      "which_all": "All detections",
+      "which_best": "Only the most confident",
+      "which_largest": "Only the largest",
+      "labels": "Only these classes (optional)",
+      "labelsFound": "Model classes: {classes}",
+      "labelsHint": "Separate with commas. Empty: all classes.",
+      "minConfidence": "Minimum confidence",
+      "padding": "Margin in %",
+      "folder": "Keep crops in (optional)",
+      "folderHint": "Empty: crops go to a temporary app folder.",
+      "hint": "Everything after this block runs once per crop. Table rows are then named e.g. photo.jpg #1, photo.jpg #2."
+    },
+    "switch": {
+      "cases": "Cases",
+      "hint": "One output per case. Not case-sensitive.",
+      "valuePlaceholder": "e.g. cat",
+      "remove": "Remove case",
+      "add": "Case",
+      "fromModel": "{n} classes from model",
+      "fromModelTitle": "Take the classes of {model}",
+      "other": "Anything that matches no case continues through Other."
+    },
+    "watch": {
+      "toggle": "Watch folder",
+      "hint": "While FrameTrain is open, the application runs for every new file in this folder. Files already there are left alone.",
+      "interval": "Check every … seconds",
+      "badge": "Watching",
+      "processed": "{n} new files processed",
+      "lastError": "Last error: {error}",
+      "menuStop": "Stop watching",
+      "menuStart": "Watch folder",
+      "blocked": "Watching paused: {issue}"
     }
   }
 }

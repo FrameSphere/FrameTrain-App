@@ -4,7 +4,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { open } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
-import { AudioLines, Copy, FileUp, FolderInput, FolderOpen, Plus, Split, Table, Trash2, Workflow, X, type LucideIcon } from 'lucide-react';
+import { AudioLines, Copy, Eye, EyeOff, FileUp, FolderInput, FolderOpen, Plus, Split, Table, Trash2, Workflow, X, type LucideIcon } from 'lucide-react';
 import { useContextMenuActions, type ContextMenuAction } from '../../ui/contextMenuRegistry';
 import { useLanguage } from '../../contexts/LanguageContext';
 import ModalPortal from '../ui/ModalPortal';
@@ -13,6 +13,7 @@ import { chainSummary, newId, type AppDoc } from './appModel';
 import { TEMPLATES, createFromTemplate, type TemplateId } from './appTemplates';
 import { appsApi } from './appRuntime';
 import AppEditor from './AppEditor';
+import { useWatchStatus } from './AppWatcher';
 
 const TEMPLATE_ICON: Record<string, LucideIcon> = { Plus, FolderInput, Split, AudioLines, Table };
 
@@ -115,6 +116,17 @@ export default function ApplicationsPanel() {
     setApps(list => list.filter(x => x.id !== a.id));
   };
 
+  // Ordner beobachten an/aus (erste Ordner-Eingabe der Application)
+  const setWatch = async (a: AppDoc, on: boolean) => {
+    const folder = a.nodes.find(n => n.type === 'input.folder');
+    if (!folder) return;
+    const next: AppDoc = { ...a, nodes: a.nodes.map(n => (n.id === folder.id ? { ...n, config: { ...n.config, watch: on, watchSince: on ? Date.now() : null } } : n)) };
+    try {
+      const saved = await appsApi.save(next);
+      setApps(list => list.map(x => (x.id === saved.id ? saved : x)));
+    } catch (e) { setError(String(e)); }
+  };
+
   // Rechtsklick: auf einer Karte deren Aktionen, sonst Neu und Import
   useContextMenuActions(ctx => {
     if (editing) return [];
@@ -126,6 +138,11 @@ export default function ApplicationsPanel() {
       out.push(
         { id: 'apps-open', group: a.name, label: t('applications.menu.open'), icon: FolderOpen, onSelect: () => setEditing(a) },
         { id: 'apps-dup', group: a.name, label: t('applications.duplicate'), icon: Copy, onSelect: () => { void duplicate(a); } },
+        ...(a.nodes.some(n => n.type === 'input.folder') ? [
+          a.nodes.some(n => n.type === 'input.folder' && n.config.watch)
+            ? { id: 'apps-watch', group: a.name, label: t('applications.watch.menuStop'), icon: EyeOff, onSelect: () => { void setWatch(a, false); } }
+            : { id: 'apps-watch', group: a.name, label: t('applications.watch.menuStart'), icon: Eye, onSelect: () => { void setWatch(a, true); } },
+        ] : []),
         { id: 'apps-del', group: a.name, label: t('applications.delete'), icon: Trash2, danger: true, onSelect: () => { void removeApp(a); } },
       );
     }
@@ -190,6 +207,7 @@ export default function ApplicationsPanel() {
                     <p className="text-[12px] text-gray-500 mt-2 truncate">{chain.join(' → ')}{a.nodes.length > chain.length ? ' → …' : ''}</p>
                   </button>
                   <div className="flex items-center gap-2 px-4 py-2 border-t" style={{ borderColor: 'var(--ft-line)' }}>
+                    <WatchBadge appId={a.id} />
                     <span className="text-[11.5px] text-gray-500 flex-1 truncate">
                       {t('applications.steps', { count: a.nodes.length })} · {a.last_run ? t('applications.lastRun', { when: relTime(a.last_run.at, language), items: a.last_run.items }) : t('applications.neverRun')}
                     </span>
@@ -204,5 +222,25 @@ export default function ApplicationsPanel() {
       </div>
       {creating && <NewDialog onClose={() => setCreating(false)} onCreate={d => void openNew(d)} />}
     </div>
+  );
+}
+
+/** Kleines Zeichen auf der Karte, solange ein Ordner beobachtet wird */
+function WatchBadge({ appId }: { appId: string }) {
+  const { t } = useLanguage();
+  const st = useWatchStatus(appId);
+  if (!st) return null;
+  const color = st.blocked || st.lastError ? 'var(--ft-warn)' : 'var(--ft-ok)';
+  const title = [
+    st.folder,
+    t('applications.watch.processed', { n: st.processed }),
+    st.blocked ? t('applications.watch.blocked', { issue: t(`applications.issue.${st.blocked}`) }) : null,
+    st.lastError ? t('applications.watch.lastError', { error: st.lastError }) : null,
+  ].filter(Boolean).join('\n');
+  return (
+    <span className="flex items-center gap-1 text-[11px] flex-none" style={{ color }} title={title} data-testid="app-watch-badge">
+      <Eye className={`w-3.5 h-3.5 ${st.running ? 'animate-pulse' : ''}`} />
+      {t('applications.watch.badge')}{st.processed ? ` · ${st.processed}` : ''}
+    </span>
   );
 }

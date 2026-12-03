@@ -61,6 +61,9 @@ export function tauriRuntime(): AppRuntime {
     readText: path => invoke<string>('apps_read_text', { path }),
     writeText: (path, content, append, header) => invoke('apps_write_text', { path, content, append, header: header ?? null }),
     copyFile: (src, folder, sub) => invoke<string>('apps_copy_file', { src, folder, sub }),
+    cropImage: (src, rects, folder, padding) => invoke<(string | null)[]>('apps_crop_image', {
+      src, folder, padding, rects: rects.map(r => ({ x1: r.x1, y1: r.y1, x2: r.x2, y2: r.y2, normalized: r.normalized, label: r.label })),
+    }),
   };
 }
 

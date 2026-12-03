@@ -16,7 +16,7 @@ import { startPaletteDrag, usePaletteDrop } from '../ui/paletteDrag';
 import { autoLayout, copyNodes, deleteEdge, deleteNodes, disconnectNode, pasteNodes, type Clip } from './appEdit';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
-  NODE_GROUP, PALETTE, isBatchInput, isInput, isOutput, newId, newNode, validateApp,
+  NODE_GROUP, PALETTE, isBatchInput, switchHandles, isInput, isOutput, newId, newNode, validateApp,
   type AppDoc, type AppEdge, type Handle as HandleId, type NodeType,
 } from './appModel';
 import { exportFiles } from './appCodegen';
@@ -160,7 +160,8 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
   }, [doc.nodes, live, issueNodes, selIds]);
 
   const rfEdges: Edge[] = useMemo(() => doc.edges.map(e => {
-    const color = e.sourceHandle === 'yes' ? 'var(--ft-ok)' : e.sourceHandle === 'no' ? 'var(--ft-warn)' : 'var(--ft-line-strong)';
+    const color = e.sourceHandle === 'yes' ? 'var(--ft-ok)' : e.sourceHandle === 'no' || e.sourceHandle === 'other' ? 'var(--ft-warn)'
+      : e.sourceHandle === 'out' ? 'var(--ft-line-strong)' : 'var(--ft-series-4)';
     const target = doc.nodes.find(n => n.id === e.target);
     const active = live && target && live.states[target.key];
     return {
@@ -231,7 +232,9 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
     const node = newNode(type, t(`applications.node.${type.replace(".", "_")}`), d.nodes.map(n => n.key), Math.round(x), Math.round(y));
     const edges: AppEdge[] = [...d.edges];
     if (!pos && sel && !isOutput(sel.type) && !isInput(type)) {
-      const handle: HandleId = sel.type === 'condition' ? (d.edges.some(e => e.source === sel.id && e.sourceHandle === 'yes') ? 'no' : 'yes') : 'out';
+      const used = (h: string) => d.edges.some(e => e.source === sel.id && e.sourceHandle === h);
+      const handle: HandleId = sel.type === 'condition' ? (used('yes') ? 'no' : 'yes')
+        : sel.type === 'switch' ? (switchHandles(sel).find(h => !used(h)) ?? 'other') : 'out';
       edges.push({ id: newId('e'), source: sel.id, target: node.id, sourceHandle: handle });
     }
     update({ ...d, nodes: [...d.nodes, node], edges });
@@ -433,7 +436,7 @@ function EditorInner({ initial, onBack, onSaved }: { initial: AppDoc; onBack: ()
       </div>
 
       <div className="flex-1 min-h-0 flex flex-col">
-        <div className={`min-h-0 grid grid-cols-[188px_minmax(0,1fr)_300px] ${runOpen ? 'flex-[1_1_58%]' : 'flex-1'}`}>
+        <div className={`min-h-0 grid grid-cols-[204px_minmax(0,1fr)_300px] ${runOpen ? 'flex-[1_1_58%]' : 'flex-1'}`}>
           {/* Bausteine */}
           <aside className="border-r overflow-y-auto px-2.5 py-3" style={{ borderColor: 'var(--ft-line)' }}>
             {PALETTE.map(g => (

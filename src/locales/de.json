@@ -5378,7 +5378,9 @@
       "template": "Textvorlage",
       "output_result": "Ergebnis",
       "output_table": "CSV/JSON speichern",
-      "output_sort": "Nach Klasse sortieren"
+      "output_sort": "Nach Klasse sortieren",
+      "switch": "Nach Klasse verzweigen",
+      "crop": "Treffer ausschneiden"
     },
     "nodeHint": {
       "input_text": "Text, der bei jedem Start eingegeben wird",
@@ -5390,7 +5392,9 @@
       "template": "Text aus Werten zusammensetzen",
       "output_result": "Antwort der Application",
       "output_table": "Alle Durchgänge in eine Datei",
-      "output_sort": "Datei in einen Ordner je Klasse kopieren"
+      "output_sort": "Datei in einen Ordner je Klasse kopieren",
+      "switch": "Ein Ausgang je Klasse, dazu Sonst",
+      "crop": "Jeden erkannten Gegenstand als eigenes Bild weitergeben"
     },
     "summary": {
       "textInput": "bei jedem Start",
@@ -5402,7 +5406,9 @@
       "column": "Spalte {column}",
       "everything": "zeigt den Haupttext",
       "yes": "ja",
-      "no": "nein"
+      "no": "nein",
+      "addCases": "Fälle hinzufügen",
+      "other": "Sonst"
     },
     "accept": {
       "image": "Bilder",
@@ -5491,7 +5497,7 @@
       "tableCols": "Eine Zeile je Durchgang mit allen Werten bis hierher.",
       "sortFolder": "Zielordner",
       "sortBy": "Sortieren nach",
-      "sortByAuto": "Nächstes Modell davor",
+      "sortByAuto": "Nächstes Modell oder Ausschnitt davor",
       "sortHint": "Kopiert die Datei aus der Eingabe in einen Unterordner mit dem Namen der Klasse. Nichts wird überschrieben.",
       "resultHint": "Zeigt den Text des Schritts davor im Testlauf und gibt ihn im exportierten Programm aus.",
       "choose": "Wählen",
@@ -5512,7 +5518,11 @@
       "outputPath": "Zieldatei fehlt.",
       "sortFolder": "Zielordner fehlt.",
       "sortNoFile": "Davor muss eine Datei- oder Ordner-Eingabe liegen.",
-      "sortNoModel": "Davor muss ein Modell liegen."
+      "sortNoModel": "Davor muss ein Modell liegen.",
+      "switchNoCases": "Mindestens einen Fall anlegen.",
+      "switchEmptyCase": "Ein Fall hat keinen Wert und trifft nie zu.",
+      "cropNoModel": "Vorher braucht es ein Erkennungsmodell, das Kästen liefert.",
+      "cropNoFile": "Vorher braucht es eine Datei- oder Ordner-Eingabe mit dem Bild."
     },
     "run": {
       "title": "Testlauf",
@@ -5593,6 +5603,41 @@
       "open": "Öffnen",
       "newApp": "Neue Application",
       "import": "workflow.json importieren"
+    },
+    "crop": {
+      "which": "Welche Treffer",
+      "which_all": "Alle Treffer",
+      "which_best": "Nur der sicherste",
+      "which_largest": "Nur der größte",
+      "labels": "Nur diese Klassen (optional)",
+      "labelsFound": "Klassen des Modells: {classes}",
+      "labelsHint": "Mit Komma trennen. Leer: alle Klassen.",
+      "minConfidence": "Mindest-Sicherheit",
+      "padding": "Rand in %",
+      "folder": "Ausschnitte behalten in (optional)",
+      "folderHint": "Leer: Ausschnitte landen in einem Zwischenordner der App.",
+      "hint": "Alles hinter diesem Baustein läuft einmal je Ausschnitt. In Tabellen heißen die Zeilen dann z. B. foto.jpg #1, foto.jpg #2."
+    },
+    "switch": {
+      "cases": "Fälle",
+      "hint": "Ein Ausgang je Fall. Vergleich ohne Groß- und Kleinschreibung.",
+      "valuePlaceholder": "z. B. Katze",
+      "remove": "Fall entfernen",
+      "add": "Fall",
+      "fromModel": "{n} Klassen vom Modell",
+      "fromModelTitle": "Klassen von {model} übernehmen",
+      "other": "Was zu keinem Fall passt, geht über Sonst weiter."
+    },
+    "watch": {
+      "toggle": "Ordner beobachten",
+      "hint": "Solange FrameTrain offen ist, läuft die Application für jede neue Datei in diesem Ordner. Dateien, die schon da sind, bleiben unberührt.",
+      "interval": "Nachsehen alle … Sekunden",
+      "badge": "Beobachtet",
+      "processed": "{n} neue Dateien verarbeitet",
+      "lastError": "Letzter Fehler: {error}",
+      "menuStop": "Beobachten beenden",
+      "menuStart": "Ordner beobachten",
+      "blocked": "Beobachten pausiert: {issue}"
     }
   }
 }

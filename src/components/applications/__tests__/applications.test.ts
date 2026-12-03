@@ -34,6 +34,17 @@ function doc(steps: [NodeType, string, Record<string, any>?][], links: [number, 
 
 /** Deterministisches Fake-Modell: Bilder → Klasse aus dem Dateinamen, Text → Laenge */
 function fakeInfer(model: string, req: InferRequest) {
+  if (model.includes('det') && req.file) {
+    // Erkennung: zwei Treffer (Auto, Person), Pixel-Koordinaten wie YOLO
+    return {
+      predicted: '2 Objekte', confidence: null, inference_ms: 7,
+      top_predictions: [{ label: 'car', score: 0.9 }],
+      boxes: [
+        { label: 'car', confidence: 0.9, x1: 0, y1: 0, x2: 50, y2: 40 },
+        { label: 'person', confidence: 0.6, x1: 60, y1: 0, x2: 100, y2: 90 },
+      ],
+    };
+  }
   if (req.file) {
     const base = req.file.split('/').pop()!;
     const label = base.split('_')[0];
@@ -44,7 +55,7 @@ function fakeInfer(model: string, req: InferRequest) {
   return { predicted: text.length > 10 ? 'lang' : 'kurz', confidence: 0.875, inference_ms: 3 };
 }
 
-function memRuntime(files: Record<string, string> = {}): AppRuntime & { written: Record<string, string>; copied: string[]; calls: InferRequest[] } {
+function memRuntime(files: Record<string, string> = {}): AppRuntime & { written: Record<string, string>; copied: string[]; calls: InferRequest[]; crops: { src: string; labels: string[]; padding: number }[] } {
   const rt = {
     written: {} as Record<string, string>,
     copied: [] as string[],
@@ -57,6 +68,12 @@ function memRuntime(files: Record<string, string> = {}): AppRuntime & { written:
       rt.written[path] = append ? (prev ? prev : (header ?? '')) + content : content;
     },
     async copyFile(src: string, folder: string, sub: string) { const d = `${folder}/${sub}/${src.split('/').pop()}`; rt.copied.push(d); return d; },
+    crops: [] as { src: string; labels: string[]; padding: number }[],
+    async cropImage(src: string, rects: { label: string }[], folder: string, padding: number) {
+      rt.crops.push({ src, labels: rects.map(r => r.label), padding });
+      // Dateiname beginnt mit der Klasse: das Fake-Modell liest sie daraus
+      return rects.map((r, i) => `${folder || '/cache'}/${r.label}_${i + 1}.jpg`);
+    },
   };
   return rt;
 }
@@ -267,6 +284,90 @@ describe('Export gleich App', () => {
   });
 });
 
+describe('Export gleich App: Verzweigen und Ausschneiden', () => {
+  const python = (() => { try { execFileSync('python3', ['-c', 'import PIL']); return 'python3'; } catch { return null; } })();
+  let server: http.Server;
+  let port = 0;
+  beforeAll(async () => {
+    server = http.createServer((req, res) => {
+      let body = '';
+      req.on('data', c => { body += c; });
+      req.on('end', () => {
+        const j = JSON.parse(body || '{}');
+        res.writeHead(200, { 'Content-Type': 'application/json' });
+        res.end(JSON.stringify({ model: j.model, result: fakeInfer(String(j.model), { text: j.text, file: j.file_path }) }));
+      });
+    });
+    await new Promise<void>(ok => server.listen(0, '127.0.0.1', () => ok()));
+    port = (server.address() as { port: number }).port;
+  });
+  afterAll(() => { server?.close(); });
+
+  it('Treffer ausschneiden, je Ausschnitt verzweigen, Tabelle wie in der App', async () => {
+    if (!python) return;
+    const base = mkdtempSync(join(tmpdir(), 'ftapp-crop-'));
+    const inDir = join(base, 'in');
+    mkdirSync(inDir);
+    execFileSync(python, ['-c', 'import sys; from PIL import Image; Image.new("RGB", (120, 100), (200, 30, 30)).save(sys.argv[1])', join(inDir, 'street.jpg')]);
+    const crops = join(base, 'crops');
+    const d = doc([
+      ['input.folder', 'Fotos', { path: inDir, accept: 'image' }],
+      ['model', 'Finder', { versionId: 'det' }],
+      ['crop', 'Ausschnitte', { which: 'all', padding: 0.1, folder: crops }],
+      ['switch', 'Weiche', { field: 'label', cases: [{ id: 'c1', value: 'car' }] }],
+      ['output.result', 'Auto'],
+      ['output.result', 'Sonst'],
+      ['output.table', 'Liste', { path: join(base, 'liste.csv'), format: 'csv' }],
+      ['output.result', 'Anzahl'],
+    ], [[0, 1], [1, 2], [2, 3], [3, 4, 'c1'], [3, 5, 'other'], [2, 6], [1, 7]]);
+
+    // In der App, Dateinamen wie in Rust/Python
+    const rt = memRuntime({ [join(inDir, 'street.jpg')]: '' });
+    rt.cropImage = async (src, rects, folder) => rects.map((r, i) => `${folder}/street_${i + 1}_${r.label}.jpg`);
+    const app = await runApp(d, {}, rt);
+
+    const outDir = join(base, 'export');
+    mkdirSync(outDir);
+    for (const f of exportFiles(d, 'api', `http://127.0.0.1:${port}/v1`)) writeFileSync(join(outDir, f.path), f.content);
+    writeFileSync(join(outDir, 'models.json'), JSON.stringify({ finder: { version_id: 'det' } }));
+    writeFileSync(join(outDir, '.frametrain_token'), 'ft-test');
+    const r = await runPy(python, ['app.py', '--json'], outDir);
+    expect(r.stderr).toBe('');
+    const exported = JSON.parse(r.stdout);
+
+    expect(app.items[0].results.map(x => x.label)).toEqual(['Auto #1', 'Sonst #2', 'Anzahl']);
+    expect(exported.items.map((i: { results: unknown }) => i.results)).toEqual(app.items.map(i => i.results));
+    expect(readFileSync(join(base, 'liste.csv'), 'utf8')).toBe(rt.written[join(base, 'liste.csv')]);
+    expect(readdirSync(crops).sort()).toEqual(['street_1_car.jpg', 'street_2_person.jpg']);
+    const size = execFileSync(python, ['-c', 'import sys; from PIL import Image; print(Image.open(sys.argv[1]).size)', join(crops, 'street_1_car.jpg')]).toString().trim();
+    expect(size).toBe('(55, 44)');
+    expect(exportFiles(d, 'api', '').find(f => f.path === 'requirements.txt')!.content).toContain('pillow');
+  });
+
+  it('Python waehlt dieselben Treffer wie die App', async () => {
+    if (!python) return;
+    const { cropRects } = await import('../appModel');
+    const value = fakeInfer('det', { file: '/x.jpg' });
+    const cfgs = [{ which: 'best' }, { which: 'largest' }, { which: 'all', labels: 'Person' }, { which: 'all', minConfidence: 0.8 }, { which: 'all', labels: 'dog' },
+      { which: 'all' }];
+    const dir = join(__dirname, '..', 'runtime');
+    const out = JSON.parse(execFileSync(python, ['-c', [
+      'import json,sys; sys.path.insert(0, sys.argv[1]); import ft_app as f',
+      'v=json.loads(sys.argv[2]); cfgs=json.loads(sys.argv[3])',
+      'print(json.dumps([[r["label"] for r in f.crop_rects(v, c)] for c in cfgs]))',
+    ].join('\n'), dir, JSON.stringify(value), JSON.stringify(cfgs)]).toString());
+    expect(out).toEqual(cfgs.map(c => cropRects(value, c).map(r => r.label)));
+  });
+
+  it('Ordner beobachten steht im Export', () => {
+    const d = doc([['input.folder', 'Fotos', { path: '/in', watch: true, interval: 30 }], ['output.result', 'R']], [[0, 1]]);
+    const app = generateAppPy(d);
+    expect(app).toContain('"watch": True');
+    expect(app).toContain('"interval": 30');
+    expect(app).toContain('--watch');
+  });
+});
+
 describe('Applications: Texte je Baustein', () => {
   it('jeder Baustein hat Name und Hinweis in DE und EN', async () => {
     const { PALETTE } = await import('../appModel');
@@ -323,5 +424,91 @@ describe('Applications: Befunde Live-Test 1.12.0', () => {
     const hit = flattenRow(['det'], { det: modelValue({ predicted: '1x person', confidence: 0.9, top_predictions: [{ label: 'person', score: 0.9 }], boxes: [{}] }) });
     expect(Object.keys(none).sort()).toEqual(Object.keys(hit).sort());
     expect(none).toEqual({ 'det.text': '', 'det.label': '', 'det.confidence': '', 'det.count': 0 });
+  });
+});
+
+describe('Nach Klasse verzweigen und Treffer ausschneiden', () => {
+  const model = (versionId: string) => ({ versionId, modelName: versionId });
+
+  it('verzweigt nach Klasse, Unbekanntes geht nach "Sonst"', async () => {
+    const d = doc([
+      ['input.folder', 'Fotos', { path: '/in', accept: 'image' }],
+      ['model', 'Klassen', model('cls')],
+      ['switch', 'Weiche', { field: 'label', cases: [{ id: 'c1', value: 'Apfel' }, { id: 'c2', value: 'birne' }] }],
+      ['output.result', 'Obst A'],
+      ['output.result', 'Obst B'],
+      ['output.result', 'Rest'],
+    ], [[0, 1], [1, 2], [2, 3, 'c1'], [2, 4, 'c2'], [2, 5, 'other']]);
+    const rt = memRuntime({ '/in/apfel_1.jpg': '', '/in/Birne_2.jpg': '', '/in/kiwi_3.jpg': '' });
+    const s = await runApp(d, {}, rt);
+    const got = Object.fromEntries(s.items.map(i => [i.name, i.results.map(r => r.label)]));
+    expect(got).toEqual({ 'apfel_1.jpg': ['Obst A'], 'Birne_2.jpg': ['Obst B'], 'kiwi_3.jpg': ['Rest'] });
+  });
+
+  it('schneidet Treffer aus und laesst den Rest je Ausschnitt laufen', async () => {
+    const d = doc([
+      ['input.folder', 'Fotos', { path: '/in', accept: 'image' }],
+      ['model', 'Finder', model('det')],
+      ['crop', 'Ausschnitte', { which: 'all', padding: 0.1 }],
+      ['model', 'Klassen', model('cls')],
+      ['output.table', 'Tabelle', { path: '/out.csv' }],
+      ['output.result', 'Anzahl'],
+    ], [[0, 1], [1, 2], [2, 3], [3, 4], [1, 5]]);
+    const rt = memRuntime({ '/in/street.jpg': '' });
+    const s = await runApp(d, {}, rt);
+    expect(rt.crops).toEqual([{ src: '/in/street.jpg', labels: ['car', 'person'], padding: 0.1 }]);
+    // Der Klassifikator lief je Ausschnitt, das Ergebnis neben dem Ausschnitt nur einmal
+    expect(rt.calls.filter(c => c.file?.startsWith('/cache/'))).toHaveLength(2);
+    expect(s.items[0].results.map(r => r.label)).toEqual(['Anzahl']);
+    const csv = rt.written['/out.csv'];
+    expect(csv.split('\n')[1]).toContain('street.jpg #1');
+    expect(csv.split('\n')[2]).toContain('street.jpg #2');
+    expect(csv).toContain('/cache/person_2.jpg');
+  });
+
+  it('Sortieren hinter einem Ausschnitt nimmt dessen Klasse', async () => {
+    const d = doc([
+      ['input.folder', 'Fotos', { path: '/in', accept: 'image' }],
+      ['model', 'Finder', model('det')],
+      ['crop', 'Aus', { which: 'all' }],
+      ['output.sort', 'Ordner', { folder: '/sorted' }],
+    ], [[0, 1], [1, 2], [2, 3]]);
+    const rt = memRuntime({ '/in/street.jpg': '' });
+    await runApp(d, {}, rt);
+    expect(rt.copied).toEqual(['/sorted/car/car_1.jpg', '/sorted/person/person_2.jpg']);
+  });
+
+  it('nur der beste oder groesste Treffer, Filter nach Klasse und Sicherheit', async () => {
+    const run = async (cfg: Record<string, unknown>) => {
+      const d = doc([
+        ['input.file', 'Bild', { default: '/in/a.jpg' }],
+        ['model', 'Finder', model('det')],
+        ['crop', 'Aus', cfg],
+        ['output.result', 'Teil'],
+      ], [[0, 1], [1, 2], [2, 3]]);
+      const rt = memRuntime();
+      await runApp(d, {}, rt);
+      return rt.crops[0]?.labels ?? [];
+    };
+    expect(await run({ which: 'best' })).toEqual(['car']);
+    expect(await run({ which: 'largest' })).toEqual(['person']);
+    expect(await run({ which: 'all', labels: 'Person' })).toEqual(['person']);
+    expect(await run({ which: 'all', minConfidence: 0.8 })).toEqual(['car']);
+    expect(await run({ which: 'all', labels: 'dog' })).toEqual([]);
+  });
+
+  it('Ordner beobachten: nur die neuen Dateien laufen', async () => {
+    const d = doc([['input.folder', 'Fotos', { path: '/in' }], ['model', 'K', model('cls')], ['output.result', 'R']], [[0, 1], [1, 2]]);
+    const rt = memRuntime({ '/in/a_1.jpg': '', '/in/b_2.jpg': '' });
+    const s = await runApp(d, {}, rt, { files: ['/in/b_2.jpg'] });
+    expect(s.items.map(i => i.name)).toEqual(['b_2.jpg']);
+  });
+
+  it('Pruefung: Verzweigung ohne Faelle, Ausschnitt ohne Modell oder Datei', () => {
+    const codes = (d: AppDoc) => validateApp(d).map(i => i.code);
+    expect(codes(doc([['input.text', 'T'], ['switch', 'W']], [[0, 1]]))).toContain('switchNoCases');
+    const c = codes(doc([['input.text', 'T'], ['crop', 'A']], [[0, 1]]));
+    expect(c).toContain('cropNoModel');
+    expect(c).toContain('cropNoFile');
   });
 });

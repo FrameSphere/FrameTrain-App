@@ -3,10 +3,10 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { open, save } from '@tauri-apps/plugin-dialog';
 import { invoke } from '@tauri-apps/api/core';
-import { AlertTriangle, FolderOpen, Trash2 } from 'lucide-react';
+import { AlertTriangle, FolderOpen, ListPlus, Plus, Trash2, X } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import {
-  ACCEPT_EXT, COND_FIELDS, COND_OPS, ancestors, renameNode, type AppDoc, type AppNode, type FileAccept, type Issue,
+  ACCEPT_EXT, COND_FIELDS, COND_OPS, ancestors, newId, renameNode, switchCases, type AppDoc, type AppNode, type FileAccept, type Issue,
 } from './appModel';
 import { parseTable } from './appEngine';
 import { versionLabel, type ModelChoice } from './appRuntime';
@@ -43,6 +43,20 @@ const pickFile = (exts: string[]) => async () => {
   const r = await open({ multiple: false, filters: exts.length ? [{ name: exts.join(', '), extensions: exts }] : undefined });
   return typeof r === 'string' ? r : null;
 };
+
+/** Klassen des naechsten Modells vor dem Baustein (fuer Faelle und Filter) */
+function useUpstreamClasses(doc: AppDoc, node: AppNode | null): { classes: string[]; modelLabel: string } {
+  const m = node && (node.type === 'switch' || node.type === 'crop') ? ancestors(doc, node.id).find(n => n.type === 'model' && n.config.versionId) : undefined;
+  const versionId = m ? String(m.config.versionId) : '';
+  const [classes, setClasses] = useState<string[]>([]);
+  useEffect(() => {
+    if (!versionId) { setClasses([]); return; }
+    let alive = true;
+    invoke<string[]>('studio_model_classes', { versionId }).then(c => { if (alive) setClasses(Array.isArray(c) ? c : []); }).catch(() => { if (alive) setClasses([]); });
+    return () => { alive = false; };
+  }, [versionId]);
+  return { classes, modelLabel: m?.label ?? '' };
+}
 
 /** Spaltenkoepfe der gewaehlten CSV, damit man nicht raten muss */
 function useColumns(path: string): string[] {
@@ -85,6 +99,7 @@ export default function AppInspector({ doc, node, issues, models, onChange, onDe
   const [labelDraft, setLabelDraft] = useState(node?.label ?? '');
   useEffect(() => { setLabelDraft(node?.label ?? ''); }, [node?.id, node?.label]);
   const columns = useColumns(node?.type === 'input.table' ? String(node.config.path ?? '') : '');
+  const upstream = useUpstreamClasses(doc, node);
   const nodeIssues = useMemo(() => issues.filter(i => node && i.nodeId === node.id), [issues, node]);
 
   if (!node) {
@@ -191,6 +206,18 @@ export default function AppInspector({ doc, node, issues, models, onChange, onDe
             <input type="number" min={0} value={c.limit ?? 0} onChange={e => set({ limit: Math.max(0, Number(e.target.value) || 0) })} className={inputCls} />
           </Field>
           <label className="flex items-center gap-2 text-[12px] text-gray-300"><input type="checkbox" checked={!!c.recursive} onChange={e => set({ recursive: e.target.checked })} />{t('applications.inspector.recursive')}</label>
+          <div className="mt-4 pt-3 border-t border-white/[0.06]">
+            <label className="flex items-center gap-2 text-[12px] text-gray-200">
+              <input type="checkbox" checked={!!c.watch} onChange={e => set({ watch: e.target.checked, watchSince: e.target.checked ? Date.now() : null })} />
+              {t('applications.watch.toggle')}
+            </label>
+            <p className="text-[11px] text-gray-500 mt-1 leading-snug">{t('applications.watch.hint')}</p>
+            {c.watch && (
+              <Field label={t('applications.watch.interval')}>
+                <input type="number" min={5} max={3600} value={c.interval ?? 15} onChange={e => set({ interval: Math.min(3600, Math.max(5, Number(e.target.value) || 15)) })} className={inputCls} />
+              </Field>
+            )}
+          </div>
         </>
       )}
 
@@ -278,6 +305,80 @@ export default function AppInspector({ doc, node, issues, models, onChange, onDe
         </>
       )}
 
+      {node.type === 'switch' && (() => {
+        const cases = switchCases(node);
+        const setCases = (next: { id: string; value: string }[]) => {
+          const keep = new Set([...next.map(k => k.id), 'other']);
+          onChange({
+            ...doc,
+            nodes: doc.nodes.map(n => (n.id === node.id ? { ...n, config: { ...n.config, cases: next } } : n)),
+            // Verbindungen geloeschter Faelle mitentfernen
+            edges: doc.edges.filter(e => e.source !== node.id || keep.has(e.sourceHandle)),
+          });
+        };
+        const missing = upstream.classes.filter(k => !cases.some(x => x.value.trim().toLowerCase() === k.toLowerCase()));
+        return (
+          <>
+            <Field label={t('applications.inspector.field')}>
+              <select value={c.field ?? 'label'} onChange={e => set({ field: e.target.value })} className={inputCls}>
+                {COND_FIELDS.map(f => <option key={f} value={f}>{t(`applications.field.${f}`)}</option>)}
+              </select>
+            </Field>
+            <Field label={t('applications.switch.cases')} hint={t('applications.switch.hint')}>
+              <div className="space-y-1.5">
+                {cases.map((k, i) => (
+                  <div key={k.id} className="flex gap-1.5">
+                    <input value={k.value} onChange={e => setCases(cases.map((x, j) => (j === i ? { ...x, value: e.target.value } : x)))}
+                      placeholder={t('applications.switch.valuePlaceholder')} className={inputCls} />
+                    <button type="button" onClick={() => setCases(cases.filter((_, j) => j !== i))} className="px-1.5 rounded-lg text-gray-500 hover:text-white hover:bg-white/5 flex-none"
+                      title={t('applications.switch.remove')} aria-label={t('applications.switch.remove')}><X className="w-3.5 h-3.5" /></button>
+                  </div>
+                ))}
+              </div>
+              <div className="flex flex-wrap gap-1.5 mt-2">
+                <button type="button" onClick={() => setCases([...cases, { id: newId('c'), value: '' }])} className="ft-btn ft-btn-ghost text-[12px] py-1 px-2">
+                  <Plus className="w-3.5 h-3.5" />{t('applications.switch.add')}
+                </button>
+                {missing.length > 0 && (
+                  <button type="button" onClick={() => setCases([...cases, ...missing.map(v => ({ id: newId('c'), value: v }))])} className="ft-btn ft-btn-ghost text-[12px] py-1 px-2"
+                    title={t('applications.switch.fromModelTitle', { model: upstream.modelLabel })}>
+                    <ListPlus className="w-3.5 h-3.5" />{t('applications.switch.fromModel', { n: missing.length })}
+                  </button>
+                )}
+              </div>
+            </Field>
+            <p className="text-[11.5px] text-gray-500 leading-snug">{t('applications.switch.other')}</p>
+          </>
+        );
+      })()}
+
+      {node.type === 'crop' && (
+        <>
+          <Field label={t('applications.crop.which')}>
+            <select value={c.which ?? 'all'} onChange={e => set({ which: e.target.value })} className={inputCls}>
+              {['all', 'best', 'largest'].map(w => <option key={w} value={w}>{t(`applications.crop.which_${w}`)}</option>)}
+            </select>
+          </Field>
+          <Field label={t('applications.crop.labels')} hint={upstream.classes.length ? t('applications.crop.labelsFound', { classes: upstream.classes.slice(0, 12).join(', ') }) : t('applications.crop.labelsHint')}>
+            <input value={c.labels ?? ''} onChange={e => set({ labels: e.target.value })} placeholder={language === 'de' ? 'auto, person' : 'car, person'} className={inputCls} />
+          </Field>
+          <div className="grid grid-cols-2 gap-2">
+            <Field label={t('applications.crop.minConfidence')}>
+              <input type="number" min={0} max={1} step={0.05} value={c.minConfidence ?? 0} onChange={e => set({ minConfidence: Math.min(1, Math.max(0, Number(e.target.value) || 0)) })} className={inputCls} />
+            </Field>
+            <Field label={t('applications.crop.padding')}>
+              <input type="number" min={0} max={50} step={1} value={Math.round((Number(c.padding) || 0) * 100)} onChange={e => set({ padding: Math.min(50, Math.max(0, Number(e.target.value) || 0)) / 100 })} className={inputCls} />
+            </Field>
+          </div>
+          <Field label={t('applications.crop.folder')} hint={t('applications.crop.folderHint')}>
+            <PathInput value={c.folder ?? ''} onChange={v => set({ folder: v })} pick={pickDir} />
+          </Field>
+          <p className="text-[11.5px] text-gray-500 leading-snug">{t('applications.crop.hint')}</p>
+          <div className="mt-2 text-[11.5px] text-gray-400">{t('applications.inspector.produces')}</div>
+          <div className="mt-1 font-mono text-[11.5px] text-gray-500 leading-relaxed">file · label · confidence · index · count</div>
+        </>
+      )}
+
       {node.type === 'template' && (
         <Field label={t('applications.inspector.template')} hint={t('applications.inspector.templateHint', { tplInput: '{{input}}', tplField: language === 'de' ? '{{name.feld}}' : '{{name.field}}' })}>
           <textarea ref={tplRef} value={c.template ?? ''} rows={6} onChange={e => set({ template: e.target.value })} className={`${inputCls} font-mono text-[12px] resize-y`} spellCheck={false} />
@@ -313,7 +414,7 @@ export default function AppInspector({ doc, node, issues, models, onChange, onDe
           <Field label={t('applications.inspector.sortBy')}>
             <select value={c.by ?? ''} onChange={e => set({ by: e.target.value })} className={inputCls}>
               <option value="">{t('applications.inspector.sortByAuto')}</option>
-              {ancestors(doc, node.id).filter(n => n.type === 'model').map(n => <option key={n.key} value={n.key}>{n.label}</option>)}
+              {ancestors(doc, node.id).filter(n => n.type === 'model' || n.type === 'crop').map(n => <option key={n.key} value={n.key}>{n.label}</option>)}
             </select>
           </Field>
           <p className="text-[11.5px] text-gray-500 leading-snug">{t('applications.inspector.sortHint')}</p>
