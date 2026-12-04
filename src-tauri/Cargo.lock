@@ -969,7 +969,7 @@ dependencies = [
 
 [[package]]
 name = "frametrain-desktop"
-version = "1.12.6"
+version = "1.12.7"
 dependencies = [
  "base64 0.22.1",
  "bytes",
