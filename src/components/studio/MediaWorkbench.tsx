@@ -21,6 +21,7 @@ import {
   ArrowLeft, FolderOpen, Download, Loader2, Check, SkipForward, Plus, AlertTriangle,
   ChevronDown, Mic, Square, AudioLines, Tag, ListEnd, Trash2, Play, Globe, Wand2,
   ShieldQuestion, CopyCheck, Film, Image as ImageIcon, Scissors, Database,
+  Images,
 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useNotification } from '../../contexts/NotificationContext';
@@ -50,6 +51,7 @@ import { SPLITS } from './splits';
 export { SPLITS };
 import ModelRunDialog from './ModelRunDialog';
 import NearDupDialog from './NearDupDialog';
+import AugmentDialog from '../augment/AugmentDialog';
 import ExportReportView from './ExportReportView';
 
 const PAGE = 200;
@@ -103,7 +105,7 @@ export default function MediaWorkbench({ project, onBack, onProjectChanged, conv
   const [stats, setStats]     = useState<StudioStats | null>(null);
   const [newClass, setNewClass] = useState('');
   const [importing, setImporting] = useState<{ cur: number; total: number } | null>(null);
-  const [dialog, setDialog] = useState<null | 'export' | 'fetch' | 'suggest' | 'review' | 'neardup' | 'videos' | 'dataset'>(null);
+  const [dialog, setDialog] = useState<null | 'export' | 'fetch' | 'suggest' | 'review' | 'neardup' | 'videos' | 'dataset' | 'augment'>(null);
   const [abgelegt, setAbgelegt] = useState<string[]>([]);
   const [transcript, setTranscript] = useState('');
   const [showKeys, setShowKeys] = useState(false);
@@ -657,6 +659,10 @@ export default function MediaWorkbench({ project, onBack, onProjectChanged, conv
       aktionen.push({ id: 'st-med-neardup', group: gProjekt, label: t('studio.menu.nearDup'), icon: CopyCheck,
         disabled: samples.length < 2, onSelect: () => setDialog('neardup') });
     }
+    if (medium === 'image') {
+      aktionen.push({ id: 'st-med-augment', group: gProjekt, label: t('augment.button'), icon: Images,
+        disabled: (stats?.confirmed ?? 0) === 0, onSelect: () => setDialog('augment') });
+    }
     aktionen.push({ id: 'st-med-export', group: gProjekt, label: t('studio.menu.export'), icon: Download,
       disabled: (stats?.confirmed ?? 0) === 0, onSelect: () => setDialog('export') });
     return aktionen;
@@ -824,6 +830,13 @@ export default function MediaWorkbench({ project, onBack, onProjectChanged, conv
             className="px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 text-sm transition-all inline-flex items-center gap-2 disabled:opacity-40 whitespace-nowrap">
             <Wand2 className="w-4 h-4" /> {t('studio.workbench.suggestButton')}
           </button>
+          {medium === 'image' && (
+            <button onClick={() => setDialog('augment')} disabled={confirmed === 0}
+              title={confirmed === 0 ? t('studio.export.needsConfirmed') : t('augment.buttonHint')}
+              className="px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 text-sm transition-all inline-flex items-center gap-2 disabled:opacity-40 whitespace-nowrap">
+              <Images className="w-4 h-4" /> {t('augment.button')}
+            </button>
+          )}
           <button onClick={() => setDialog('export')} disabled={confirmed === 0}
             className="px-3 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 text-sm transition-all inline-flex items-center gap-2 disabled:opacity-40 whitespace-nowrap">
             <Download className="w-4 h-4" /> {t('studio.workbench.exportButton')}
@@ -1007,6 +1020,12 @@ export default function MediaWorkbench({ project, onBack, onProjectChanged, conv
                     <span className="text-gray-200 tabular-nums">{val}</span>
                   </div>
                 ))}
+                {(stats.augmented ?? 0) > 0 && (
+                  <button onClick={() => setDialog('augment')} className="w-full flex items-center justify-between text-xs hover:text-white">
+                    <span className="text-gray-400">{t('augment.copiesStat')}</span>
+                    <span className="text-gray-200 tabular-nums">{stats.augmented}</span>
+                  </button>
+                )}
                 {(stats.incomplete ?? 0) > 0 && (
                   <p className="text-amber-300/80 text-[11px] pt-1 flex items-start gap-1.5">
                     <AlertTriangle className="w-3 h-3 flex-shrink-0 mt-0.5" />
@@ -1076,6 +1095,13 @@ export default function MediaWorkbench({ project, onBack, onProjectChanged, conv
         <ModelRunDialog mode={dialog} project={project} onClose={() => setDialog(null)}
           offen={stats ? stats.new + stats.suggested + stats.skipped : undefined}
           onDone={() => { setDialog(null); void neuLaden(); void refreshProject(); }} />
+      )}
+      {dialog === 'augment' && (
+        <AugmentDialog
+          target={{ kind: 'studio', projectId: project.id, projectName: project.name, task: project.task,
+            classes, confirmed, augmented: stats?.augmented ?? 0, selection: [...auswahl.ids] }}
+          onClose={() => setDialog(null)}
+          onDone={() => { void loadStats(); void refreshProject(); }} />
       )}
       {dialog === 'neardup' && (
         <NearDupDialog project={project} onClose={() => setDialog(null)}

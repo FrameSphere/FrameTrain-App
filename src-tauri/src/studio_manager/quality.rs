@@ -204,6 +204,8 @@ pub async fn studio_near_duplicates(
             let mut mit: Vec<(usize, u64)> = Vec::new();
             let mut missing = Vec::new();
             for (i, s) in samples.iter().enumerate() {
+                // Augmentierte Kopien sind absichtlich aehnlich — keine Dubletten.
+                if s.meta.augmented_from.is_some() { continue; }
                 match hashes.get(&s.media) {
                     Some(h) => mit.push((i, *h)),
                     None => {
@@ -418,9 +420,13 @@ pub fn baue_report(
             Some(text_gruppen(&texte, 0.8))
         }
         "image" => {
+            // Augmentierte Kopien sind gewollt aehnlich und liegen immer im
+            // Teil ihres Originals — sie zaehlen hier nicht.
+            let originale = samples.iter().filter(|s| s.meta.augmented_from.is_none()).count();
             let mit: Vec<(usize, u64)> = samples.iter().enumerate()
+                .filter(|(_, s)| s.meta.augmented_from.is_none())
                 .filter_map(|(i, s)| bild_hashes.get(&s.media).map(|h| (i, *h))).collect();
-            if mit.len() == samples.len() {
+            if mit.len() == originale {
                 let nur: Vec<u64> = mit.iter().map(|(_, h)| *h).collect();
                 Some(bild_gruppen(&nur, 6).into_iter().map(|g| g.into_iter().map(|j| mit[j].0).collect()).collect())
             } else { None }

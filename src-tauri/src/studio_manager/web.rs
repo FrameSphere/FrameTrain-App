@@ -858,7 +858,7 @@ impl<'a> Ablage<'a> {
             id: Self::neue_id(), media: String::new(), mime: "text/plain".to_string(),
             content: Some(text), status: self.anfang().0, ann: self.anfang().1,
             src: self.quelle(url, seite),
-            meta: SampleMeta { start: None, end: None, w: 0, h: 0, group: Some(seite.unwrap_or(url).to_string()) },
+            meta: SampleMeta { start: None, end: None, w: 0, h: 0, group: Some(seite.unwrap_or(url).to_string()), ..Default::default() },
             abs_path: String::new(), doubt: None,
         })?;
         report.fetched += 1;
@@ -896,7 +896,7 @@ impl<'a> Ablage<'a> {
                 id: Self::neue_id(), media: rel, mime: mime.to_string(), content: None,
                 status: self.anfang().0, ann: self.anfang().1,
                 src: self.quelle(url, seite),
-                meta: SampleMeta { start: None, end: None, w: 0, h: 0, group: Some(seite.unwrap_or(url).to_string()) },
+                meta: SampleMeta { start: None, end: None, w: 0, h: 0, group: Some(seite.unwrap_or(url).to_string()), ..Default::default() },
                 abs_path: String::new(), doubt: None,
             })?;
             report.fetched += 1;
@@ -941,7 +941,7 @@ impl<'a> Ablage<'a> {
             // aehnlich und duerfen beim Split nicht auseinanderfallen. Frueher
             // war es die Domain — bei einem Crawl einer einzigen Website lag
             // dann alles in einer Gruppe, und der Split steckte alles in train.
-            meta: SampleMeta { start: None, end: None, w, h, group: Some(seite.unwrap_or(url).to_string()) },
+            meta: SampleMeta { start: None, end: None, w, h, group: Some(seite.unwrap_or(url).to_string()), ..Default::default() },
             abs_path: String::new(), doubt: None,
         })?;
         report.fetched += 1;

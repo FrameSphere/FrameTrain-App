@@ -9,7 +9,7 @@ import {
   Upload, FolderOpen, Download, Trash2, Search,
   HardDrive, Cloud, CheckCircle, Loader2, Database,
   Calendar, ExternalLink, X, RefreshCw, ChevronDown,
-  Scissors, Layers, FileText, Filter, AlertTriangle, AlertCircle,
+  Scissors, Layers, FileText, Images, Filter, AlertTriangle, AlertCircle,
   Zap, Heart, Info, Target, Folder, Mic, FolderTree, Hammer,
 } from 'lucide-react';
 import { useContextMenuActions, type ContextMenuAction } from '../ui/contextMenuRegistry';
@@ -28,6 +28,7 @@ import { detectPluginForModel } from '../plugins/registry';
 import { dateLocale } from '../utils/dateLocale';
 import { navigateTo, takeModelFocus } from '../ui/navigationEvents';
 import ModalPortal from './ui/ModalPortal';
+import AugmentDialog from './augment/AugmentDialog';
 import { pluginName, pluginDescription } from '../plugins/pluginText';
 
 // ── Types ──────────────────────────────────────────────────────────────────
@@ -503,6 +504,7 @@ export default function DatasetUpload() {
   const [inheritSplits, setInheritSplits] = useState(true);
 
   const [fileManagerDataset, setFileManagerDataset] = useState<DatasetInfo | null>(null);
+  const [augmentDataset, setAugmentDataset] = useState<DatasetInfo | null>(null);
   const searchTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Init ──
@@ -665,7 +667,7 @@ export default function DatasetUpload() {
   };
 
   // ── Rechtsklick-Menü: Dataset-Aktionen ────────────────────────────────────
-  const modalOffen = !!(showImportModal || deleteTarget || fileManagerDataset || showSplitModal || showHalveModal);
+  const modalOffen = !!(showImportModal || deleteTarget || fileManagerDataset || showSplitModal || showHalveModal || augmentDataset);
 
   // Rechtsklick: auf einer Karte dieser Datensatz, danach die Seite.
   useContextMenuActions(({ target }) => {
@@ -681,6 +683,8 @@ export default function DatasetUpload() {
           onSelect: () => openSplitModal(ds) },
         { id: 'ds-card-halve', group: ds.name, label: t('datasetUpload.menu.halve'), icon: Layers,
           onSelect: () => { setDatasetToHalve(ds); setInheritSplits(true); setShowHalveModal(true); } },
+        ...(istBildDataset(ds) ? [{ id: 'ds-card-augment', group: ds.name, label: t('datasetUpload.menu.augment'), icon: Images,
+          onSelect: () => setAugmentDataset(ds) }] : []),
         { id: 'ds-card-finder', group: ds.name, label: t('datasetUpload.menu.revealInFinder'), icon: FolderOpen,
           disabled: !ds.storage_path,
           onSelect: () => { if (ds.storage_path) void invoke('open_path_in_finder', { path: ds.storage_path }).catch(() => {}); } },
@@ -1024,6 +1028,7 @@ export default function DatasetUpload() {
               onSplit={() => openSplitModal(ds)}
               onHalve={() => { setDatasetToHalve(ds); setInheritSplits(true); setShowHalveModal(true); }}
               onFiles={() => setFileManagerDataset(ds)}
+              onAugment={() => setAugmentDataset(ds)}
             />
           ))}
         </div>
@@ -1033,6 +1038,12 @@ export default function DatasetUpload() {
 
       {deleteTarget && (
         <DeleteDialog name={deleteTarget.name} onConfirm={handleDeleteConfirm} onCancel={() => setDeleteTarget(null)} />
+      )}
+
+      {augmentDataset && (
+        <AugmentDialog target={{ kind: 'dataset', datasetId: augmentDataset.id, datasetName: augmentDataset.name }}
+          onClose={() => setAugmentDataset(null)}
+          onDone={() => { void loadDatasets(); }} />
       )}
 
       {fileManagerDataset && (
@@ -1537,9 +1548,19 @@ interface DatasetCardProps {
   onSplit:       () => void;
   onHalve:       () => void;
   onFiles:       () => void;
+  onAugment:     () => void;
 }
 
-function DatasetCard({ dataset, gradientClass, onDelete, onSplit, onHalve, onFiles }: DatasetCardProps) {
+const BILD_ENDUNGEN = ['.jpg', '.jpeg', '.png', '.bmp', '.webp'];
+
+/** Bild-Datasets, die sich augmentieren lassen (YOLO oder Klassenordner). */
+export function istBildDataset(ds: Pick<DatasetInfo, 'dataset_type' | 'extensions'>): boolean {
+  const typ = ds.dataset_type ?? 'unknown';
+  if (!['yolo_bbox', 'folder_class', 'pre_split', 'unknown'].includes(typ)) return false;
+  return (ds.extensions ?? []).some(e => BILD_ENDUNGEN.includes(e.toLowerCase()));
+}
+
+function DatasetCard({ dataset, gradientClass, onDelete, onSplit, onHalve, onFiles, onAugment }: DatasetCardProps) {
   const { t, language } = useLanguage();
   const warnings = datasetHintTexts(t, dataset.hints, dataset.warnings);
   const hasWarnings = warnings.length > 0;
@@ -1711,6 +1732,12 @@ function DatasetCard({ dataset, gradientClass, onDelete, onSplit, onHalve, onFil
         {/* Halbieren auch für gesplittete Datasets: die train/val/test-Struktur
             wird dabei standardmäßig an beide Hälften vererbt (Checkbox im Modal) —
             kein Data-Leakage, keine Vermischung der Splits. */}
+        {dataset.status === 'split' && istBildDataset(dataset) && (
+          <button onClick={onAugment} title={t('augment.subtitleDataset')}
+            className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-gray-400 hover:text-white text-xs transition-all">
+            <Images className="w-3.5 h-3.5" /> {t('datasetUpload.card.augmentButton')}
+          </button>
+        )}
         {(dataset.status === 'unused' || dataset.status === 'split') && (
           <button onClick={onHalve}
             className="flex-1 flex items-center justify-center gap-1.5 py-2 rounded-xl bg-white/5 hover:bg-amber-500/10 border border-white/10 hover:border-amber-500/20 text-gray-400 hover:text-amber-400 text-xs transition-all"

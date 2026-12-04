@@ -187,6 +187,7 @@ pub async fn studio_import_videos(
                     h: info.as_ref().map(|i| i.height).unwrap_or(0),
                     group: Some(format!("video:{}", &hash[..16])),
                     start, end: ende,
+                    ..Default::default()
                 },
                 abs_path: String::new(), doubt: None,
             })?;

@@ -3,6 +3,7 @@
 import { call, clip, defineTool, ok, optNum, optStr, reqNum, reqStr, S, strArr, ToolArgError, ToolFailure, withImages } from '../util';
 import type { McpTool } from '../types';
 import { announceChange, runAsJob } from './common';
+import { copiesArg, opsText, previewImages, RECIPE_HINT, RECIPE_PROPS, recipeArg } from './augment';
 import { datasetBrief, findDataset, findModel, listDatasets, type DatasetInfo, type ModelInfo } from './lookup';
 
 interface DatasetFile { name: string; path: string; size: number; is_dir?: boolean; split?: string }
@@ -381,6 +382,67 @@ export const datasetsTools: McpTool[] = [
       const res = await call<DatasetInfo>('split_dataset', { datasetId: d.id, modelId: d.model_id, trainRatio: train, valRatio: val, testRatio: test });
       announceChange('datasets', { datasetId: d.id });
       return ok(`Split ${d.name} into ${train}/${val}/${test}.`, { dataset: res });
+    },
+  }),
+  defineTool({
+    name: 'datasets_augment_preview',
+    title: 'Preview dataset augmentation',
+    description: `Shows how augmentation would change train images of an image dataset (YOLO boxes/polygons or class folders), as pictures with boxes drawn in. Changes nothing. Also tells whether the dataset can be augmented (it must be split into train/val/test). ${RECIPE_HINT}`,
+    properties: {
+      dataset_id: S.str('Dataset id.'),
+      count: S.int('Number of altered copies to show (1-4). Default 3.', { minimum: 1, maximum: 4 }),
+      seed: S.int('Different seed = different image and copies. Default 1.', { minimum: 0 }),
+      ...RECIPE_PROPS,
+    },
+    required: ['dataset_id'],
+    async run(args) {
+      const d = await findDataset(reqStr(args, 'dataset_id'));
+      const recipe = recipeArg(args);
+      type Probe = { kind: string; train_images: number; total_images: number; samples: { image_path: string; boxes: unknown[] }[]; problem: string | null };
+      const probe = await call<Probe>('dataset_augment_probe', { datasetId: d.id });
+      if (probe.problem) throw new ToolFailure(probe.problem);
+      if (probe.samples.length === 0) throw new ToolFailure('No train images found.');
+      const seed = optNum(args, 'seed', 1)!;
+      const sample = probe.samples[seed % probe.samples.length];
+      const pv = await previewImages(sample.image_path, sample.boxes, recipe, optNum(args, 'count', 3)!, seed);
+      const head = `${d.name}: ${probe.train_images} train image(s) of ${probe.total_images} (${probe.kind === 'boxes' ? 'YOLO labels' : 'class folders'}). Preview (${opsText(recipe)}):`;
+      return withImages(ok(`${head}\n${pv.lines.map((l, i) => l.replace(/^\d+\./, `${i + 1}.`)).join('\n')}`,
+        { train_images: probe.train_images, total_images: probe.total_images, kind: probe.kind }), pv.images);
+    },
+  }),
+  defineTool({
+    name: 'datasets_augment',
+    title: 'Augment dataset',
+    description: `Creates a NEW dataset from an image dataset (YOLO boxes/polygons or class folders) in which every train image gets altered copies next to it (name_aug1.jpg with a matching label file). val and test stay unchanged, the original dataset is not touched. The dataset must be split first (datasets_split). Keypoint, mask, COCO and VOC datasets are not supported. Preview first with datasets_augment_preview. ${RECIPE_HINT}`,
+    properties: {
+      dataset_id: S.str('Dataset id.'),
+      copies: S.int('Copies per train image (1-10). Default 3.', { minimum: 1, maximum: 10 }),
+      name: S.str('Name of the new dataset. Default: "<name> (augmented)".'),
+      seed: S.int('Random seed. Default 0.', { minimum: 0 }),
+      ...RECIPE_PROPS,
+    },
+    required: ['dataset_id'],
+    approval: 'once',
+    async run(args) {
+      const d = await findDataset(reqStr(args, 'dataset_id'));
+      const recipe = recipeArg(args);
+      const copies = copiesArg(args);
+      type Report = { dataset: DatasetInfo; train_images: number; created: number; dropped_boxes: number; unreadable: number };
+      return runAsJob('datasets_augment', `Augmentation (${d.name})`, async () => {
+        const r = await call<Report>('dataset_augment', {
+          datasetId: d.id, recipe, copies, name: optStr(args, 'name') ?? `${d.name} (augmented)`, seed: optNum(args, 'seed', 0),
+        });
+        announceChange('datasets', { datasetId: r.dataset.id });
+        return r;
+      }, {
+        describe: (r) => {
+          const parts = [`New dataset "${r.dataset.name}" (id ${r.dataset.id}): ${r.created} copies of ${r.train_images} train image(s) (${opsText(recipe)}); val and test unchanged.`];
+          if (r.dropped_boxes) parts.push(`${r.dropped_boxes} box(es) ended up mostly outside the image and were left out.`);
+          if (r.unreadable) parts.push(`${r.unreadable} image(s) could not be read.`);
+          return parts.join(' ');
+        },
+        shape: (r) => ({ dataset: datasetBrief(r.dataset), train_images: r.train_images, created: r.created, dropped_boxes: r.dropped_boxes, unreadable: r.unreadable }),
+      });
     },
   }),
   defineTool({

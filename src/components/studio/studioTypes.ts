@@ -32,7 +32,9 @@ export interface StudioSample {
               page?: string | null };
   meta:     { w: number; h: number; group?: string | null;
               /** Videoabschnitt in Sekunden. */
-              start?: number | null; end?: number | null };
+              start?: number | null; end?: number | null;
+              /** Augmentierte Kopie: Kennung des Originals. */
+              augmented_from?: string | null; aug_ops?: string[] };
   abs_path: string;
   doubt?:   Doubt | null;
 }
@@ -63,6 +65,8 @@ export interface StudioStats {
   /** Bestaetigt, aber ohne Klasse bzw. Zieltext — fehlt im Export. */
   incomplete?:     number;
   doubts:          number;
+  /** Augmentierte Kopien — in keinem der Zaehler oben enthalten. */
+  augmented?:      number;
 }
 
 /** Bericht eines Exports — Gegenstueck zu quality::ExportReport. */

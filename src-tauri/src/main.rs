@@ -29,6 +29,7 @@ mod applications;
 mod hotkey_tap;
 mod laboratory_manager;
 mod studio_manager;
+mod augment;
 mod yolo_export;
 mod python_env;
 mod secret_store;
@@ -454,6 +455,11 @@ fn main() {
             studio_manager::ablage::studio_sort_drop,
             studio_manager::studio_rewrite_origin,
             studio_manager::quality::studio_near_duplicates,
+            augment::augment_preview,
+            studio_manager::augmentieren::studio_augment,
+            studio_manager::augmentieren::studio_augment_clear,
+            dataset_manager::augmentieren::dataset_augment_probe,
+            dataset_manager::augmentieren::dataset_augment,
             studio_manager::quality::studio_save_hashes,
             studio_manager::transfer::studio_replace_audio,
             studio_manager::transfer::studio_add_from_lab,

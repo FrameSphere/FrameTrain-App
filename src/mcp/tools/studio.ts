@@ -5,6 +5,7 @@ import {
 } from '../util';
 import type { JsonSchema, McpTool, ToolArgs } from '../types';
 import { announceChange, runAsJob } from './common';
+import { copiesArg, opsText, previewImages, RECIPE_HINT, RECIPE_PROPS, recipeArg } from './augment';
 import { findDataset, findModel } from './lookup';
 import { importDatasetIntoProject, type StagedResult } from '../../components/studio/datasetImport';
 import { empfohlenesModell, passtZumProjekt } from '../../components/studio/studioModelFit';
@@ -609,6 +610,98 @@ export const studioTools: McpTool[] = [
       if ((stats.doubts as number) > 0) warnings.push(`${stats.doubts} sample(s) flagged as doubtful by a model review.`);
       if (dups && dups.groups.length) warnings.push(`${dups.groups.length} near-duplicate group(s).`);
       return ok(warnings.length ? warnings.join(' ') : 'No quality issues found.', { stats, near_duplicate_groups: dups?.groups.length ?? null, warnings });
+    },
+  }),
+  defineTool({
+    name: 'studio_augment_preview',
+    title: 'Preview augmentation',
+    description: `Shows how augmentation would change one confirmed image of an image project (boxes or classification), as pictures: image 1 is the original, then altered copies with their boxes drawn in. Changes nothing. Use it to pick a recipe before studio_augment. ${RECIPE_HINT}`,
+    properties: {
+      project_id: projectId,
+      sample_id: S.str('Confirmed image sample to preview (from studio_samples_list). Default: the first confirmed image.'),
+      count: S.int('Number of altered copies to show (1-4). Default 3.', { minimum: 1, maximum: 4 }),
+      seed: S.int('Different seed = different random copies. Default 1.', { minimum: 0 }),
+      ...RECIPE_PROPS,
+    },
+    required: ['project_id'],
+    async run(args) {
+      const pid = reqStr(args, 'project_id');
+      const project = await findProject(pid);
+      if (project.modality !== 'image') throw new ToolFailure('Augmentation works for image projects (boxes or classification).');
+      const recipe = recipeArg(args);
+      type Sample = { id: string; abs_path: string; mime: string; ann: { boxes?: { cls: number; x: number; y: number; w: number; h: number }[]; label?: string | null } };
+      const wanted = optStr(args, 'sample_id');
+      let sample: Sample | undefined;
+      for (let offset = 0; offset < 20000 && !sample; offset += 200) {
+        const page = await call<{ total: number; items: Sample[] }>('studio_list_samples', {
+          projectId: pid, status: wanted ? 'all' : 'confirmed', offset, limit: 200,
+        });
+        sample = page.items.find(it => it.mime.startsWith('image/') && (!wanted || it.id === wanted));
+        if (offset + 200 >= page.total) break;
+      }
+      if (!sample) throw new ToolFailure(wanted ? `Sample "${wanted}" not found or not an image.` : 'No confirmed images yet.');
+      const boxes = sample.ann.boxes ?? [];
+      const images: { data: string; mimeType: string }[] = [];
+      try {
+        const r = await call<{ data: string; mime: string }>('preview_media', { path: sample.abs_path, boxes, classes: project.classes, maxSize: 640 });
+        images.push({ data: r.data, mimeType: r.mime });
+      } catch { /* Original ohne Vorschau: die Kopien zeigen trotzdem, was passiert */ }
+      const pv = await previewImages(sample.abs_path, boxes, recipe, optNum(args, 'count', 3)!, optNum(args, 'seed', 1)!);
+      images.push(...pv.images);
+      const lines = [`1. original ${sample.id}${sample.ann.label ? ` (${sample.ann.label})` : ''}, ${boxes.length} box(es)`, ...pv.lines];
+      if (images.length === pv.images.length) lines.shift();
+      return withImages(ok(`Augmentation preview for ${project.name} (${opsText(recipe)}):\n${lines.join('\n')}`), images);
+    },
+  }),
+  defineTool({
+    name: 'studio_augment',
+    title: 'Augment images',
+    description: `Creates altered copies (augmentation) of the confirmed images of an image project (boxes or classification) as new samples. Copies keep the label, their boxes are transformed with the image, and they stay in the group of their original: studio_export puts them only into train, never into val or test. They are not in the labeling queue and are deleted together with their original. Running it again replaces the earlier copies of the same images (replace: false adds more). clear: true removes all copies instead. Preview first with studio_augment_preview. ${RECIPE_HINT}`,
+    properties: {
+      project_id: projectId,
+      copies: S.int('Copies per image (1-10). With balance: the maximum per image. Default 3.', { minimum: 1, maximum: 10 }),
+      balance: S.bool('Give rare classes more copies until they reach the largest class (classification: by label; boxes: by the rarest class in each image). The largest class gets none.'),
+      sample_ids: S.strArr('Only these originals. Default: all confirmed images.'),
+      replace: S.bool('Replace earlier copies of the chosen images. Default true.'),
+      clear: S.bool('Remove all augmented copies (of sample_ids, or all) and create none.'),
+      seed: S.int('Random seed; the same seed and recipe give the same copies. Default 0.', { minimum: 0 }),
+      ...RECIPE_PROPS,
+    },
+    required: ['project_id'],
+    approval: 'once',
+    annotations: { destructiveHint: true },
+    async run(args) {
+      const pid = reqStr(args, 'project_id');
+      const project = await findProject(pid);
+      if (project.modality !== 'image') throw new ToolFailure('Augmentation works for image projects (boxes or classification).');
+      const ids = strArr(args, 'sample_ids');
+      if (args.clear === true) {
+        const n = await call<number>('studio_augment_clear', { projectId: pid, sampleIds: ids.length ? ids : null });
+        changed(pid);
+        return ok(`Removed ${n} augmented cop${n === 1 ? 'y' : 'ies'}.`, { removed: n });
+      }
+      const recipe = recipeArg(args);
+      const copies = copiesArg(args);
+      type Report = { originals: number; created: number; removed: number; dropped_boxes: number; unreadable: number; identical: number; skipped_unlabeled: number; per_class: [string, number][]; total_copies: number };
+      return runAsJob('studio_augment', `Augmentation (${project.name})`, async () => {
+        const r = await call<Report>('studio_augment', {
+          projectId: pid, recipe, copies, balance: args.balance === true, sampleIds: ids.length ? ids : null,
+          includeSuggested: false, replace: args.replace !== false, seed: optNum(args, 'seed', 0),
+        });
+        changed(pid);
+        return r;
+      }, {
+        describe: (r) => {
+          const parts = [`Created ${r.created} cop${r.created === 1 ? 'y' : 'ies'} from ${r.originals} image(s) (${opsText(recipe)}); the project now has ${r.total_copies} copies. They go to train on export.`];
+          if (r.removed) parts.push(`Replaced ${r.removed} earlier copies.`);
+          if (r.per_class.length) parts.push(`Per class: ${r.per_class.map(([k, n]) => `${k} +${n}`).join(', ')}.`);
+          if (r.dropped_boxes) parts.push(`${r.dropped_boxes} box(es) ended up mostly outside the image and were left out.`);
+          if (r.identical) parts.push(`${r.identical} cop${r.identical === 1 ? 'y was' : 'ies were'} identical to another and left out; enable more changes for more variety.`);
+          if (r.unreadable) parts.push(`${r.unreadable} image(s) could not be read.`);
+          if (r.skipped_unlabeled) parts.push(`${r.skipped_unlabeled} confirmed image(s) without a class were skipped.`);
+          return parts.join(' ');
+        },
+      });
     },
   }),
   defineTool({

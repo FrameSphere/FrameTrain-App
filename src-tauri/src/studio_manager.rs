@@ -134,6 +134,13 @@ pub struct SampleMeta {
     pub start: Option<f64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end:   Option<f64>,
+    /// Augmentierte Kopie: Kennung des Originals. Die Kopie teilt dessen
+    /// Gruppe, landet beim Export nur in train und verschwindet mit ihm.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub augmented_from: Option<String>,
+    /// Welche Abwandlungen die Kopie bekam, z. B. ["flip_h", "rotate -8°"].
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub aug_ops: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -259,6 +266,9 @@ pub struct StudioStats {
     pub incomplete:  usize,
     /// Bilder, bei denen das Modell dem bestaetigten Label widerspricht.
     pub doubts:      usize,
+    /// Augmentierte Kopien (in keinem der Zaehler oben enthalten).
+    #[serde(default)]
+    pub augmented:   usize,
 }
 
 // ══════════════════════════════════════════════════════════════════
@@ -639,7 +649,8 @@ pub async fn studio_list_projects(
         let dir = entry.path();
         if !dir.is_dir() { continue; }
         let Ok(project) = load_project(&dir) else { continue; };
-        let samples = load_samples(&dir);
+        let samples: Vec<StudioSample> = load_samples(&dir).into_iter()
+            .filter(|s| s.meta.augmented_from.is_none()).collect();
         out.push(StudioProjectView {
             sample_count:    samples.len(),
             confirmed_count: samples.iter().filter(|s| s.status == "confirmed").count(),
@@ -976,7 +987,7 @@ pub async fn studio_import_folder(
                 ann: Annotation { confidence: None, boxes: vec![], label, target: None },
                 src: SampleSource { page: None, kind: "import".to_string(),
                     origin: Some(file.to_string_lossy().to_string()), license: None, at: now.clone() },
-                meta: SampleMeta { start: None, end: None, w, h, group: None },
+                meta: SampleMeta { start: None, end: None, w, h, group: None, ..Default::default() },
                 abs_path: String::new(), doubt: None,
             })?;
             known.insert(rel);
@@ -1020,7 +1031,7 @@ pub async fn studio_import_folder(
                 license: None,
                 at: now.clone(),
             },
-            meta: SampleMeta { start: None, end: None, w, h, group: None },
+            meta: SampleMeta { start: None, end: None, w, h, group: None, ..Default::default() },
             abs_path: String::new(),
             doubt: None,
         };
@@ -1164,7 +1175,7 @@ pub async fn studio_import_video(
                 license: None,
                 at: now.clone(),
             },
-            meta: SampleMeta { start: None, end: None, w, h, group: Some(gruppe.clone()) },
+            meta: SampleMeta { start: None, end: None, w, h, group: Some(gruppe.clone()), ..Default::default() },
             abs_path: String::new(),
             doubt: None,
         })?;
@@ -1197,6 +1208,20 @@ pub async fn studio_list_samples(
     let media_dir = dir.join("media");
     let all = load_samples(&dir);
     let doubts = load_doubts(&dir);
+    // Augmentierte Kopien stehen nicht in der Warteschlange — dort wird
+    // gelabelt, und eine Kopie labelt man nicht, man erzeugt sie neu. Sie
+    // haben einen eigenen Filter.
+    if status.as_deref() == Some("augmented") {
+        let kopien: Vec<&StudioSample> = all.iter().filter(|s| s.meta.augmented_from.is_some()).collect();
+        let total = kopien.len();
+        let items = kopien.into_iter().skip(offset).take(limit.clamp(1, 500)).map(|s| {
+            let mut c = s.clone();
+            c.abs_path = media_dir.join(&s.media).to_string_lossy().to_string();
+            c
+        }).collect();
+        return Ok(SamplePage { total, items });
+    }
+    let all: Vec<StudioSample> = all.into_iter().filter(|s| s.meta.augmented_from.is_none()).collect();
     let filtered: Vec<&StudioSample> = match status.as_deref() {
         None | Some("") | Some("all") => all.iter().collect(),
         Some("open") => all.iter().filter(|s| s.status == "new" || s.status == "suggested").collect(),
@@ -1284,9 +1309,12 @@ fn compute_stats(project: &StudioProject, samples: &[StudioSample], doubts: usiz
     let mut stats = StudioStats {
         total: samples.len(), new: 0, suggested: 0, confirmed: 0, skipped: 0,
         boxes_total: 0, per_class: vec![0; project.classes.len()], empty_confirmed: 0,
-        incomplete: 0, doubts,
+        incomplete: 0, doubts, augmented: 0,
     };
     for s in samples {
+        // Kopien zaehlen nur als Kopien: "120 von 480 bestaetigt" hiesse sonst,
+        // es sei noch viel zu tun, obwohl nur Abwandlungen dazukamen.
+        if s.meta.augmented_from.is_some() { stats.augmented += 1; stats.total -= 1; continue; }
         match s.status.as_str() {
             "new"       => stats.new += 1,
             "suggested" => stats.suggested += 1,
@@ -1501,7 +1529,7 @@ pub async fn studio_import_text(
                 license: None,
                 at: now.clone(),
             },
-            meta: SampleMeta { start: None, end: None, w: 0, h: 0, group: None },
+            meta: SampleMeta { start: None, end: None, w: 0, h: 0, group: None, ..Default::default() },
             abs_path: String::new(),
             doubt: None,
         })?;
@@ -1525,6 +1553,7 @@ pub mod transfer;
 pub mod ablage;
 pub mod regeln;
 pub mod textquelle;
+pub mod augmentieren;
 #[cfg(test)]
 use web::{robots_erlaubt, html_zu_text, ext_aus_typ};
 
@@ -1873,8 +1902,11 @@ pub async fn studio_add_audio(
 fn remove_samples(dir: &Path, ids: &[String]) -> Result<usize, String> {
     let weg: std::collections::HashSet<&str> = ids.iter().map(String::as_str).collect();
     let alle: Vec<StudioSample> = read_jsonl(&samples_path(dir));
+    // Augmentierte Kopien gehen mit ihrem Original: ohne es zeigen sie ein
+    // Bild, das im Projekt nicht mehr vorkommt.
     let (raus, bleiben): (Vec<StudioSample>, Vec<StudioSample>) =
-        alle.into_iter().partition(|s| weg.contains(s.id.as_str()));
+        alle.into_iter().partition(|s| weg.contains(s.id.as_str())
+            || s.meta.augmented_from.as_deref().map(|o| weg.contains(o)).unwrap_or(false));
     if raus.is_empty() { return Ok(0); }
     write_jsonl(&samples_path(dir), &bleiben)?;
 
@@ -2083,7 +2115,7 @@ pub async fn studio_add_image(
             license: None,
             at: Utc::now().to_rfc3339(),
         },
-        meta: SampleMeta { start: None, end: None, w, h, group: None },
+        meta: SampleMeta { start: None, end: None, w, h, group: None, ..Default::default() },
         abs_path: String::new(),
         doubt: None,
     })?;
@@ -2523,7 +2555,8 @@ pub async fn studio_review(
         return Err("Prüfen vergleicht Klassen und Boxen. Bei Transkripten und Paaren gibt es keine eindeutige Antwort, gegen die sich prüfen ließe.".to_string());
     }
 
-    let bestaetigt: Vec<&StudioSample> = samples.iter().filter(|s| s.status == "confirmed").collect();
+    let bestaetigt: Vec<&StudioSample> = samples.iter()
+        .filter(|s| s.status == "confirmed" && s.meta.augmented_from.is_none()).collect();
     if bestaetigt.is_empty() {
         return Err("Es gibt noch nichts Bestätigtes zum Prüfen.".to_string());
     }
@@ -2731,16 +2764,43 @@ fn schichten(samples: &[&StudioSample]) -> Vec<Option<String>> {
 }
 
 /// Aufteilung nach Gruppen und Klassen, oder keine, wenn alles in train soll.
+///
+/// Augmentierte Kopien zaehlen bei der Aufteilung nicht mit: sie folgen der
+/// Gruppe ihres Originals. Sonst verschoebe jede Kopie die Quoten, und ein
+/// Export mit Kopien teilte die Originale anders auf als einer ohne.
 fn gruppen_splits(samples: &[&StudioSample], train_ratio: f64, val_ratio: f64) -> Vec<Option<String>> {
     if train_ratio > 0.0 && train_ratio < 1.0 {
-        let gruppen: Vec<String> = samples.iter()
-            .map(|s| s.meta.group.clone().unwrap_or_else(|| s.id.clone()))
-            .collect();
-        crate::yolo_export::assign_splits_je_klasse(&gruppen, &schichten(samples), train_ratio, val_ratio)
-            .into_iter().map(Some).collect()
+        let gruppe = |s: &StudioSample| s.meta.group.clone()
+            .unwrap_or_else(|| s.meta.augmented_from.clone().unwrap_or_else(|| s.id.clone()));
+        let originale: Vec<&StudioSample> = samples.iter().copied()
+            .filter(|s| s.meta.augmented_from.is_none()).collect();
+        let gruppen: Vec<String> = originale.iter().map(|s| gruppe(s)).collect();
+        let teile = crate::yolo_export::assign_splits_je_klasse(&gruppen, &schichten(&originale), train_ratio, val_ratio);
+        let teil_der_gruppe: HashMap<&String, &String> = gruppen.iter().zip(&teile).collect();
+        let mut naechstes = teile.iter();
+        samples.iter().map(|s| {
+            if s.meta.augmented_from.is_none() { return naechstes.next().cloned(); }
+            // Kopie ohne exportiertes Original: sie kann nichts verfaelschen,
+            // was nicht ohnehin im Training liegt.
+            Some(teil_der_gruppe.get(&gruppe(s)).map(|t| (*t).clone()).unwrap_or_else(|| "train".to_string()))
+        }).collect()
     } else {
         vec![None; samples.len()]
     }
+}
+
+/// Augmentierte Kopien, die mit ihrem Original in val oder test fielen,
+/// fliegen raus: dort soll gemessen werden, wie das Modell echte Bilder sieht,
+/// nicht wie gut es Abwandlungen seiner Trainingsbilder wiedererkennt.
+fn kopien_nur_in_train<'a>(samples: Vec<&'a StudioSample>, train_ratio: f64, val_ratio: f64) -> (Vec<&'a StudioSample>, usize) {
+    if samples.iter().all(|s| s.meta.augmented_from.is_none()) { return (samples, 0); }
+    let teile = gruppen_splits(&samples, train_ratio, val_ratio);
+    let vorher = samples.len();
+    let bleiben: Vec<&StudioSample> = samples.into_iter().zip(teile)
+        .filter(|(s, t)| s.meta.augmented_from.is_none() || t.as_deref().map(|t| t == "train").unwrap_or(true))
+        .map(|(s, _)| s).collect();
+    let weg = vorher - bleiben.len();
+    (bleiben, weg)
 }
 
 /// Ein Ordner je Klasse — fuer Bild-Klassifikation, Audio-Klassen und Video.
@@ -3084,6 +3144,7 @@ pub async fn studio_export(
     }
     let (sauber, fremde_boxen) = regeln::fuer_export(&project, &selected);
     let selected: Vec<&StudioSample> = sauber.iter().collect();
+    let (selected, _kopien_nicht_in_train) = kopien_nur_in_train(selected, train_ratio, val_ratio);
 
     let out = regeln::export_ordner(&dir)?;
     let media_dir = dir.join("media");
@@ -3229,7 +3290,7 @@ mod tests {
             content: None, status: status.to_string(), ann: Annotation::default(),
             src: SampleSource { page: None, kind: "import".to_string(), origin: Some(format!("/daten/{}.jpg", id)),
                 license: None, at: "2026-09-16T08:00:00Z".to_string() },
-            meta: SampleMeta { start: None, end: None, w: 1000, h: 500, group: None },
+            meta: SampleMeta { start: None, end: None, w: 1000, h: 500, group: None, ..Default::default() },
             abs_path: String::new(), doubt: None,
         }
     }

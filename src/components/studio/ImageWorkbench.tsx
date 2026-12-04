@@ -15,7 +15,7 @@ import { open } from '@tauri-apps/plugin-dialog';
 import {
   ArrowLeft, FolderOpen, Download, Loader2, Check, SkipForward,
   Trash2, Plus, AlertTriangle, ImageOff, Info, Wand2, ShieldQuestion, Copy, Undo2, Film, Database,
-  ChevronDown, Globe, Tag, CopyPlus, ClipboardPaste, SquarePlus, Eye, EyeOff, ZoomOut, ListEnd, CopyCheck,
+  ChevronDown, Globe, Tag, CopyPlus, ClipboardPaste, SquarePlus, Eye, EyeOff, ZoomOut, ListEnd, CopyCheck, Images,
 } from 'lucide-react';
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useNotification } from '../../contexts/NotificationContext';
@@ -35,6 +35,7 @@ import type {
   SampleFilter, ExportResult,
 } from './studioTypes';
 import NearDupDialog from './NearDupDialog';
+import AugmentDialog from '../augment/AugmentDialog';
 import ExportReportView from './ExportReportView';
 import { BalanceHinweise } from './MediaWorkbench';
 import ModelRunDialog, { type ModelWithVersionTree } from './ModelRunDialog';
@@ -81,6 +82,7 @@ export default function ImageWorkbench({ project, onBack, onProjectChanged }: Pr
   const [index, setIndex]       = useState(0);
   const [filter, setFilter]     = useState<SampleFilter>('all');
   const [showNearDup, setShowNearDup] = useState(false);
+  const [showAugment, setShowAugment] = useState(false);
   const [boxes, setBoxes]       = useState<PixelBox[]>([]);
   const [selected, setSelected] = useState(-1);
   const [activeClass, setActiveClass] = useState(0);
@@ -483,6 +485,8 @@ export default function ImageWorkbench({ project, onBack, onProjectChanged }: Pr
         disabled: !!running || confirmed === 0, onSelect: () => setModelRun('review') },
       { id: 'st-prj-neardup', group: gProjekt, label: t('studio.menu.nearDup'), icon: CopyCheck,
         disabled: total < 2, onSelect: () => setShowNearDup(true) },
+      { id: 'st-prj-augment', group: gProjekt, label: t('augment.button'), icon: Images,
+        disabled: confirmed === 0, onSelect: () => setShowAugment(true) },
       { id: 'st-prj-export', group: gProjekt, label: t('studio.menu.export'), icon: Download,
         disabled: confirmed === 0, onSelect: () => setShowExport(true) },
     );
@@ -851,6 +855,12 @@ export default function ImageWorkbench({ project, onBack, onProjectChanged }: Pr
             <ShieldQuestion className="w-4 h-4" />
             {t('studio.workbench.reviewButton')}
           </button>
+          <button onClick={() => setShowAugment(true)} disabled={confirmed === 0}
+            className="px-3 py-2 rounded-lg bg-white/5 hover:bg-white/10 border border-white/10 text-gray-200 text-sm transition-all inline-flex items-center gap-2 disabled:opacity-40"
+            title={confirmed === 0 ? t('studio.export.needsConfirmed') : t('augment.buttonHint')}>
+            <Images className="w-4 h-4" />
+            {t('augment.button')}
+          </button>
           <button onClick={() => setShowExport(true)} disabled={confirmed === 0}
             className="px-3 py-2 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 border border-emerald-500/30 text-emerald-200 text-sm transition-all inline-flex items-center gap-2 disabled:opacity-40"
             title={confirmed === 0 ? t('studio.export.needsConfirmed') : undefined}>
@@ -1152,6 +1162,12 @@ export default function ImageWorkbench({ project, onBack, onProjectChanged }: Pr
                     <span className="text-gray-200 tabular-nums">{val}</span>
                   </div>
                 ))}
+                {(stats.augmented ?? 0) > 0 && (
+                  <button onClick={() => setShowAugment(true)} className="w-full flex items-center justify-between text-xs hover:text-white">
+                    <span className="text-gray-400">{t('augment.copiesStat')}</span>
+                    <span className="text-gray-200 tabular-nums">{stats.augmented}</span>
+                  </button>
+                )}
                 {stats.empty_confirmed > 0 && (
                   <p className="text-gray-500 text-[11px] pt-1 flex items-start gap-1.5">
                     <Info className="w-3 h-3 flex-shrink-0 mt-0.5" />
@@ -1260,6 +1276,14 @@ export default function ImageWorkbench({ project, onBack, onProjectChanged }: Pr
           onClose={() => setShowExport(false)}
           onDone={() => { void loadStats(); }}
         />
+      )}
+
+      {showAugment && (
+        <AugmentDialog
+          target={{ kind: 'studio', projectId: project.id, projectName: project.name, task: project.task,
+            classes, confirmed, augmented: stats?.augmented ?? 0, selection: [...auswahl.ids] }}
+          onClose={() => setShowAugment(false)}
+          onDone={() => { void loadStats(); }} />
       )}
 
       {showNearDup && (
