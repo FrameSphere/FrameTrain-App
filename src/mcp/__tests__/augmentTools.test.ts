@@ -79,9 +79,9 @@ describe('datasets_augment*', () => {
   it('Vorschau meldet ein ungeteiltes Dataset als Fehler', async () => {
     backend({
       list_all_datasets: [DATASET], list_datasets: [DATASET],
-      dataset_augment_probe: { kind: '', train_images: 0, total_images: 3, samples: [], problem: 'Das Dataset ist nicht aufgeteilt.' },
+      dataset_augment_probe: { kind: '', train_images: 0, total_images: 3, samples: [], problem: 'Das Dataset ist nicht aufgeteilt.', problem_code: 'not_split' },
     });
-    await expect(run('datasets_augment_preview', { dataset_id: 'd1', flip_h: true })).rejects.toThrow(/nicht aufgeteilt/);
+    await expect(run('datasets_augment_preview', { dataset_id: 'd1', flip_h: true })).rejects.toThrow(/not split into train/);
   });
 
   it('Lauf erzeugt ein neues Dataset', async () => {

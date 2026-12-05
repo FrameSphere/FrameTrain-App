@@ -5748,12 +5748,20 @@
     "replaced": "{count} ältere Kopien ersetzt.",
     "datasetDone": "{created} Kopien erzeugt, neues Dataset „{name}“.",
     "datasetDetail": "{train} Bilder in train wurden abgewandelt.",
-    "droppedBoxes": "{count} Boxen lagen nach dem Drehen oder Zoomen fast ganz außerhalb des Bildes und wurden weggelassen.",
+    "droppedBoxes": "Weggelassen: {count} Box(en), die nach dem Drehen oder Zoomen fast ganz außerhalb des Bildes lagen.",
     "unreadable": "{count} Bilder ließen sich nicht lesen und wurden übersprungen.",
     "identical": "{count} Kopien wären identisch gewesen und wurden weggelassen. Für mehr Kopien mehr Abwandlungen einschalten.",
     "errorTitle": "Augmentieren fehlgeschlagen",
     "button": "Augmentieren",
     "buttonHint": "Abgewandelte Kopien der bestätigten Bilder erzeugen",
-    "copiesStat": "Kopien (augmentiert)"
+    "copiesStat": "Kopien (augmentiert)",
+    "nothingToBalanceTitle": "Nichts auszugleichen",
+    "nothingToBalance": "Alle Klassen sind schon gleich groß. Ohne „Seltene Klassen auffüllen“ augmentieren oder mehr Bilder labeln.",
+    "problem_mask": "Masken-Datasets (Segmentierung mit PNG-Masken) lassen sich noch nicht augmentieren.",
+    "problem_coco_voc": "COCO- und Pascal-VOC-Datasets lassen sich nicht direkt augmentieren. Über den Dataset Builder importieren, dort augmentieren und exportieren.",
+    "problem_not_image": "Augmentieren gibt es für Bild-Datasets (YOLO oder Klassenordner).",
+    "problem_keypoints": "Keypoint-Datasets (Pose) lassen sich nicht augmentieren: Beim Spiegeln müssten linke und rechte Punkte getauscht werden.",
+    "problem_no_images": "Im Dataset liegen keine Bilder (JPG, PNG, BMP, WebP).",
+    "problem_not_split": "Das Dataset ist nicht in train/val/test aufgeteilt. Erst aufteilen, sonst landen Kopien auch in der Validierung, und sie misst nur noch Wiedererkennen."
   }
 }

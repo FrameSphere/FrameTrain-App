@@ -12,6 +12,7 @@ import { Loader2, RefreshCw, Images, Trash2, AlertTriangle, Info } from 'lucide-
 import { useLanguage } from '../../contexts/LanguageContext';
 import { useNotification } from '../../contexts/NotificationContext';
 import ModalPortal from '../ui/ModalPortal';
+import { CLASS_COLORS } from '../labGroundTruth';
 import { useEscape } from '../studio/useEscape';
 import {
   OPS, estimate, loadState, riskyOps, saveState, toRecipe, type AugOp, type RecipeState,
@@ -24,15 +25,19 @@ interface SampleRef { image_path: string; boxes: PreviewBox[] }
 export interface StudioAugmentReport {
   originals: number; created: number; removed: number; dropped_boxes: number;
   unreadable: number; identical: number; skipped_unlabeled: number;
+  /** Mit Ausgleich: alle Klassen schon gleich gross, nichts erzeugt. */
+  nothing_to_balance?: boolean;
   per_class: [string, number][]; total_copies: number;
 }
 export interface DatasetAugmentReport {
   dataset: { id: string; name: string };
-  train_images: number; created: number; dropped_boxes: number; unreadable: number;
+  train_images: number; created: number; dropped_boxes: number; unreadable: number; identical?: number;
 }
 interface DatasetProbe {
   kind: 'boxes' | 'classes' | ''; train_images: number; total_images: number;
   samples: SampleRef[]; problem: string | null;
+  /** mask, coco_voc, not_image, keypoints, no_images, not_split */
+  problem_code?: string | null;
 }
 
 export type AugmentTarget =
@@ -41,7 +46,6 @@ export type AugmentTarget =
   | { kind: 'dataset'; datasetId: string; datasetName: string };
 
 const GROUPS: { key: 'geometry' | 'color' | 'quality' }[] = [{ key: 'geometry' }, { key: 'color' }, { key: 'quality' }];
-const BOX_COLORS = ['#22c55e', '#38bdf8', '#f59e0b', '#e879f9', '#f87171', '#a3e635'];
 
 function BoxedImage({ src, boxes, classes, label }: { src: string; boxes: PreviewBox[]; classes?: string[]; label?: string }) {
   return (
@@ -54,7 +58,8 @@ function BoxedImage({ src, boxes, classes, label }: { src: string; boxes: Previe
               style={{
                 left: `${(b.x - b.w / 2) * 100}%`, top: `${(b.y - b.h / 2) * 100}%`,
                 width: `${b.w * 100}%`, height: `${b.h * 100}%`,
-                borderColor: BOX_COLORS[b.cls % BOX_COLORS.length],
+                // Gleiche Farbe wie im Workbench: Position in der Klassenliste.
+                borderColor: CLASS_COLORS[b.cls % CLASS_COLORS.length],
               }}
               title={classes?.[b.cls] ?? `#${b.cls}`} />
           ))}
@@ -72,7 +77,7 @@ export default function AugmentDialog({ target, onClose, onDone }: {
   onDone: () => void;
 }) {
   const { t } = useLanguage();
-  const { success, error } = useNotification();
+  const { success, error, warning } = useNotification();
   const [state, setState] = useState<RecipeState>(() => loadState());
   const [copies, setCopies] = useState(3);
   const [balance, setBalance] = useState(false);
@@ -154,7 +159,9 @@ export default function AugmentDialog({ target, onClose, onDone }: {
     ? (onlySelection ? target.selection.length : target.confirmed)
     : (probe?.train_images ?? 0);
   const neu = estimate(basis, copies);
-  const problem = target.kind === 'dataset' ? probe?.problem ?? null : null;
+  const problem = target.kind === 'dataset' && probe?.problem
+    ? (probe.problem_code ? t(`augment.problem_${probe.problem_code}`) : probe.problem)
+    : null;
   const classes = target.kind === 'studio' ? target.classes : undefined;
   const risky = riskyOps(state);
 
@@ -172,6 +179,10 @@ export default function AugmentDialog({ target, onClose, onDone }: {
           projectId: target.projectId, recipe, copies, balance,
           sampleIds: onlySelection ? target.selection : null, includeSuggested: false, replace: true, seed,
         });
+        if (r.nothing_to_balance) {
+          warning(t('augment.nothingToBalanceTitle'), t('augment.nothingToBalance'));
+          return;
+        }
         setStudioReport(r);
         success(t('augment.doneTitle'), t('augment.studioDone', { created: r.created, originals: r.originals }));
       } else {
@@ -250,7 +261,7 @@ export default function AugmentDialog({ target, onClose, onDone }: {
             )}
             {(fertig.dropped_boxes > 0) && <p className="text-gray-500 text-xs">{t('augment.droppedBoxes', { count: fertig.dropped_boxes })}</p>}
             {(fertig.unreadable > 0) && <p className="text-amber-300/80 text-xs">{t('augment.unreadable', { count: fertig.unreadable })}</p>}
-            {studioReport && studioReport.identical > 0 && <p className="text-amber-300/80 text-xs">{t('augment.identical', { count: studioReport.identical })}</p>}
+            {(fertig.identical ?? 0) > 0 && <p className="text-amber-300/80 text-xs">{t('augment.identical', { count: fertig.identical ?? 0 })}</p>}
           </div>
         ) : (
           <div className="grid grid-cols-1 md:grid-cols-[minmax(0,1fr)_minmax(0,1.25fr)] gap-5">

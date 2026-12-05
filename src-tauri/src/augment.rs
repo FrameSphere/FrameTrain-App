@@ -203,7 +203,6 @@ pub enum Shape {
 }
 
 impl Shape {
-    #[allow(dead_code)]
     pub fn cls(&self) -> usize { match self { Shape::Box { cls, .. } | Shape::Poly { cls, .. } => *cls } }
 }
 
@@ -532,7 +531,8 @@ fn shapes_to_boxes(shapes: &[Shape]) -> Vec<PreviewBox> {
     }).collect()
 }
 
-const BOX_COLORS: [[u8; 3]; 6] = [[34, 197, 94], [56, 189, 248], [245, 158, 11], [232, 121, 249], [248, 113, 113], [163, 230, 53]];
+/// Wie CLASS_COLORS in labGroundTruth.ts: dieselbe Klasse, dieselbe Farbe wie im Workbench.
+const BOX_COLORS: [[u8; 3]; 12] = [[244, 114, 182], [56, 189, 248], [52, 211, 153], [251, 191, 36], [167, 139, 250], [251, 146, 60], [34, 211, 238], [248, 113, 113], [74, 222, 128], [192, 132, 252], [250, 204, 21], [45, 212, 191]];
 
 /// Boxen als Rahmen ins Bild malen — fuer KI-Clients, die nur das Bild sehen.
 pub fn draw_boxes(img: &mut RgbImage, shapes: &[Shape]) {
@@ -562,13 +562,20 @@ pub fn preview(img: &DynamicImage, shapes: &[Shape], recipe: &Recipe, count: u32
 {
     let small = if img.width().max(img.height()) > max_side { img.thumbnail(max_side, max_side) } else { img.clone() };
     let mut out = Vec::new();
-    for i in 0..count.clamp(1, 12) {
+    let anzahl = count.clamp(1, 12);
+    // Doppelte Beispiele ueberspringen: bei wenigen Schaltern ohne Staerke
+    // gibt es nur wenige verschiedene Kopien, dann zeigt die Vorschau weniger.
+    let mut schon: Vec<Vec<u8>> = Vec::new();
+    for i in 0..anzahl * 4 {
+        if out.len() as u32 >= anzahl { break; }
         let mut rng = StdRng::seed_from_u64(seed_for("preview", i, seed));
         let p = plan(recipe, &mut rng);
         let mut a = apply(&small, shapes, &p, &mut rng);
         if draw { draw_boxes(&mut a.image, &a.shapes); }
         let (w, h) = a.image.dimensions();
         let bytes = encode_jpeg(&a.image, p.jpeg_quality)?;
+        if schon.contains(&bytes) { continue; }
+        schon.push(bytes.clone());
         let shapes = a.shapes;
         out.push(PreviewItem {
             data_url: format!("data:image/jpeg;base64,{}", base64::engine::general_purpose::STANDARD.encode(bytes)),
@@ -758,5 +765,16 @@ mod tests {
         assert!(v[0].data_url.starts_with("data:image/jpeg;base64,"));
         assert_eq!(v[0].width.max(v[0].height), 200);
         assert_eq!(v[0].boxes.len(), 1);
+    }
+
+    #[test]
+    fn vorschau_ohne_doppelte() {
+        // Ein asymmetrisches Bild, nur Spiegeln: genau ein verschiedenes Beispiel.
+        let mut im = RgbImage::from_pixel(60, 40, Rgb([200, 200, 200]));
+        for x in 0..20 { for y in 0..40 { im.put_pixel(x, y, Rgb([0, 0, 0])); } }
+        let img = DynamicImage::ImageRgb8(im);
+        let r = Recipe { flip_h: true, ..Default::default() };
+        let v = preview(&img, &[], &r, 4, 1, 200, false).unwrap();
+        assert_eq!(v.len(), 1);
     }
 }

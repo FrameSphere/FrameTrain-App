@@ -25,6 +25,16 @@ interface FetchReport {
 interface FetchResult { dataset: DatasetInfo; report: FetchReport; conversion?: { images: number; boxes: number; classes: string[] } | null }
 
 /** Objekterkennung (YOLO, DETR, ...): braucht Bilder plus Boxen. */
+// Gruende aus dataset_augment_probe, fuer KI-Clients auf Englisch.
+const AUGMENT_PROBLEMS: Record<string, string> = {
+  mask: 'Mask datasets (segmentation with PNG masks) cannot be augmented yet.',
+  coco_voc: 'COCO and Pascal VOC datasets cannot be augmented directly. Import them into a Dataset Builder project (studio_import), use studio_augment there and export.',
+  not_image: 'Augmentation works for image datasets (YOLO or class folders).',
+  keypoints: 'Keypoint (pose) datasets cannot be augmented: flipping would have to swap left and right points.',
+  no_images: 'The dataset contains no images (JPG, PNG, BMP, WebP).',
+  not_split: 'The dataset is not split into train/val/test. Split it first with datasets_split, otherwise copies would also land in validation.',
+};
+
 export function isDetectionModel(m: Pick<ModelInfo, 'model_type' | 'plugin_override' | 'name'>): boolean {
   const s = `${m.model_type ?? ''} ${m.plugin_override ?? ''} ${m.name}`.toLowerCase();
   return /yolo|detr|rtdetr|detection|ssd|retinanet|faster.?rcnn/.test(s);
@@ -398,9 +408,9 @@ export const datasetsTools: McpTool[] = [
     async run(args) {
       const d = await findDataset(reqStr(args, 'dataset_id'));
       const recipe = recipeArg(args);
-      type Probe = { kind: string; train_images: number; total_images: number; samples: { image_path: string; boxes: unknown[] }[]; problem: string | null };
+      type Probe = { kind: string; train_images: number; total_images: number; samples: { image_path: string; boxes: unknown[] }[]; problem: string | null; problem_code?: string | null };
       const probe = await call<Probe>('dataset_augment_probe', { datasetId: d.id });
-      if (probe.problem) throw new ToolFailure(probe.problem);
+      if (probe.problem) throw new ToolFailure(AUGMENT_PROBLEMS[probe.problem_code ?? ''] ?? probe.problem);
       if (probe.samples.length === 0) throw new ToolFailure('No train images found.');
       const seed = optNum(args, 'seed', 1)!;
       const sample = probe.samples[seed % probe.samples.length];
@@ -427,7 +437,7 @@ export const datasetsTools: McpTool[] = [
       const d = await findDataset(reqStr(args, 'dataset_id'));
       const recipe = recipeArg(args);
       const copies = copiesArg(args);
-      type Report = { dataset: DatasetInfo; train_images: number; created: number; dropped_boxes: number; unreadable: number };
+      type Report = { dataset: DatasetInfo; train_images: number; created: number; dropped_boxes: number; unreadable: number; identical?: number };
       return runAsJob('datasets_augment', `Augmentation (${d.name})`, async () => {
         const r = await call<Report>('dataset_augment', {
           datasetId: d.id, recipe, copies, name: optStr(args, 'name') ?? `${d.name} (augmented)`, seed: optNum(args, 'seed', 0),
@@ -439,9 +449,10 @@ export const datasetsTools: McpTool[] = [
           const parts = [`New dataset "${r.dataset.name}" (id ${r.dataset.id}): ${r.created} copies of ${r.train_images} train image(s) (${opsText(recipe)}); val and test unchanged.`];
           if (r.dropped_boxes) parts.push(`${r.dropped_boxes} box(es) ended up mostly outside the image and were left out.`);
           if (r.unreadable) parts.push(`${r.unreadable} image(s) could not be read.`);
+          if (r.identical) parts.push(`${r.identical} copies were identical to another copy of the same image and were left out; enable more changes for more variety.`);
           return parts.join(' ');
         },
-        shape: (r) => ({ dataset: datasetBrief(r.dataset), train_images: r.train_images, created: r.created, dropped_boxes: r.dropped_boxes, unreadable: r.unreadable }),
+        shape: (r) => ({ dataset: datasetBrief(r.dataset), train_images: r.train_images, created: r.created, dropped_boxes: r.dropped_boxes, unreadable: r.unreadable, identical: r.identical ?? 0 }),
       });
     },
   }),

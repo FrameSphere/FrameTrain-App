@@ -5766,12 +5766,20 @@
     "replaced": "Replaced {count} older copies.",
     "datasetDone": "Created {created} copies, new dataset “{name}”.",
     "datasetDetail": "{train} train images were altered.",
-    "droppedBoxes": "{count} boxes ended up almost entirely outside the image after rotating or zooming and were left out.",
+    "droppedBoxes": "Left out {count} box(es) that ended up almost entirely outside the image after rotating or zooming.",
     "unreadable": "{count} images could not be read and were skipped.",
     "identical": "{count} copies would have been identical and were left out. Turn on more changes for more copies.",
     "errorTitle": "Augmentation failed",
     "button": "Augment",
     "buttonHint": "Create altered copies of the confirmed images",
-    "copiesStat": "Copies (augmented)"
+    "copiesStat": "Copies (augmented)",
+    "nothingToBalanceTitle": "Nothing to balance",
+    "nothingToBalance": "All classes are already the same size. Augment without “Fill up rare classes” or label more images.",
+    "problem_mask": "Mask datasets (segmentation with PNG masks) can't be augmented yet.",
+    "problem_coco_voc": "COCO and Pascal VOC datasets can't be augmented directly. Import them into the Dataset Builder, augment there and export.",
+    "problem_not_image": "Augmentation works for image datasets (YOLO or class folders).",
+    "problem_keypoints": "Keypoint datasets (pose) can't be augmented: flipping would have to swap left and right points.",
+    "problem_no_images": "The dataset contains no images (JPG, PNG, BMP, WebP).",
+    "problem_not_split": "The dataset isn't split into train/val/test. Split it first, otherwise copies also end up in validation, which then only measures recognition."
   }
 }

@@ -682,7 +682,7 @@ export const studioTools: McpTool[] = [
       }
       const recipe = recipeArg(args);
       const copies = copiesArg(args);
-      type Report = { originals: number; created: number; removed: number; dropped_boxes: number; unreadable: number; identical: number; skipped_unlabeled: number; per_class: [string, number][]; total_copies: number };
+      type Report = { originals: number; created: number; removed: number; dropped_boxes: number; unreadable: number; identical: number; skipped_unlabeled: number; per_class: [string, number][]; total_copies: number; nothing_to_balance?: boolean };
       return runAsJob('studio_augment', `Augmentation (${project.name})`, async () => {
         const r = await call<Report>('studio_augment', {
           projectId: pid, recipe, copies, balance: args.balance === true, sampleIds: ids.length ? ids : null,
@@ -692,6 +692,7 @@ export const studioTools: McpTool[] = [
         return r;
       }, {
         describe: (r) => {
+          if (r.nothing_to_balance) return 'Nothing created: with balance all classes are already the same size. Run again without balance, or label more images. Existing copies were kept.';
           const parts = [`Created ${r.created} cop${r.created === 1 ? 'y' : 'ies'} from ${r.originals} image(s) (${opsText(recipe)}); the project now has ${r.total_copies} copies. They go to train on export.`];
           if (r.removed) parts.push(`Replaced ${r.removed} earlier copies.`);
           if (r.per_class.length) parts.push(`Per class: ${r.per_class.map(([k, n]) => `${k} +${n}`).join(', ')}.`);

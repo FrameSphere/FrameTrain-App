@@ -23,6 +23,8 @@ use crate::augment::{self, AugmentProgress, Recipe, Shape};
 pub struct StudioAugmentReport {
     /// Originale, von denen Kopien entstanden.
     pub originals:      usize,
+    /// Mit Ausgleich: alle Klassen waren schon gleich gross, nichts erzeugt.
+    pub nothing_to_balance: bool,
     /// Neu angelegte Kopien.
     pub created:        usize,
     /// Alte Kopien, die ersetzt wurden.
@@ -36,7 +38,7 @@ pub struct StudioAugmentReport {
     pub identical:      usize,
     /// Bestaetigt, aber ohne Klasse (Klassifikation): nichts zu kopieren.
     pub skipped_unlabeled: usize,
-    /// Kopien je Klasse (Klassifikation: Label, Boxen: seltenste Klasse im Bild).
+    /// Zuwachs je Klasse (Klassifikation: neue Bilder, Boxen: neue Boxen).
     pub per_class:      Vec<(String, usize)>,
     /// Alle Kopien im Projekt nach dem Lauf.
     pub total_copies:   usize,
@@ -52,6 +54,39 @@ fn ausgleichs_klasse(project: &StudioProject, s: &StudioSample, box_zahl: &HashM
         .filter(|c| *c < project.classes.len())
         .min_by_key(|c| (box_zahl.get(c).copied().unwrap_or(0), *c))
         .map(|c| project.classes[c].clone())
+}
+
+/// Ausgleich fuer Boxen-Projekte.
+///
+/// Jede Kopie vervielfacht alle Boxen eines Bildes, nicht nur die seltene
+/// Klasse. Deshalb bekommen die Bilder Kopien, in denen der Anteil der
+/// zurueckliegenden Klassen am groessten ist — Runde fuer Runde je eine, bis
+/// jede Klasse die anfangs groesste erreicht oder `copies` ausgeschoepft ist.
+pub fn kopien_fuer_boxen(je_bild: &[HashMap<usize, usize>], copies: u32) -> Vec<u32> {
+    let mut zahl: HashMap<usize, usize> = HashMap::new();
+    for m in je_bild { for (c, n) in m { *zahl.entry(*c).or_default() += n; } }
+    let ziel = zahl.values().copied().max().unwrap_or(0);
+    let mut plan = vec![0u32; je_bild.len()];
+    for _ in 0..copies {
+        let zurueck: HashSet<usize> = zahl.iter().filter(|(_, n)| **n < ziel).map(|(c, _)| *c).collect();
+        if zurueck.is_empty() { break; }
+        let mut reihe: Vec<(f64, usize)> = je_bild.iter().enumerate().filter_map(|(i, m)| {
+            let alle: usize = m.values().sum();
+            let selten: usize = m.iter().filter(|(c, _)| zurueck.contains(c)).map(|(_, n)| *n).sum();
+            (selten > 0).then(|| (selten as f64 / alle as f64, i))
+        }).collect();
+        reihe.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal).then(a.1.cmp(&b.1)));
+        let mut etwas = false;
+        for (_, i) in reihe {
+            // Nur solange das Bild noch einer zurueckliegenden Klasse hilft.
+            if !je_bild[i].keys().any(|c| zahl[c] < ziel) { continue; }
+            plan[i] += 1;
+            etwas = true;
+            for (c, n) in &je_bild[i] { *zahl.get_mut(c).unwrap() += n; }
+        }
+        if !etwas { break; }
+    }
+    plan
 }
 
 /// Wie viele Kopien jedes Original bekommt.
@@ -126,6 +161,28 @@ pub fn augmentieren(
         });
     }
 
+    // Erst planen, dann alte Kopien anfassen: ein Lauf, der nichts erzeugt,
+    // soll auch nichts entfernen.
+    let mut box_zahl: HashMap<usize, usize> = HashMap::new();
+    for s in &originale { for b in &s.ann.boxes { *box_zahl.entry(b.cls).or_default() += 1; } }
+    let klassen: Vec<Option<String>> = originale.iter().map(|s| ausgleichs_klasse(&project, s, &box_zahl)).collect();
+    let plan = if boxen && balance {
+        let je_bild: Vec<HashMap<usize, usize>> = originale.iter().map(|s| {
+            let mut m = HashMap::new();
+            for b in &s.ann.boxes { *m.entry(b.cls).or_default() += 1; }
+            m
+        }).collect();
+        kopien_fuer_boxen(&je_bild, copies)
+    } else {
+        kopien_je_original(&klassen, copies, balance)
+    };
+    let gesamt: usize = plan.iter().map(|n| *n as usize).sum();
+    if gesamt == 0 {
+        // Kein Fehler: die Oberflaeche sagt es in ihrer Sprache.
+        report.nothing_to_balance = true;
+        return Ok(report);
+    }
+
     // Alte Kopien der gewaehlten Originale: ersetzen oder dazuzaehlen.
     let ids: HashSet<&str> = originale.iter().map(|s| s.id.as_str()).collect();
     let alte: Vec<&StudioSample> = samples.iter()
@@ -136,15 +193,6 @@ pub fn augmentieren(
         report.removed = remove_samples(dir, &weg)?;
     } else {
         for s in &alte { *vorhanden.entry(s.meta.augmented_from.as_deref().unwrap_or("")).or_default() += 1; }
-    }
-
-    let mut box_zahl: HashMap<usize, usize> = HashMap::new();
-    for s in &originale { for b in &s.ann.boxes { *box_zahl.entry(b.cls).or_default() += 1; } }
-    let klassen: Vec<Option<String>> = originale.iter().map(|s| ausgleichs_klasse(&project, s, &box_zahl)).collect();
-    let plan = kopien_je_original(&klassen, copies, balance);
-    let gesamt: usize = plan.iter().map(|n| *n as usize).sum();
-    if gesamt == 0 {
-        return Err("Alle Klassen sind schon gleich groß – beim Ausgleichen entsteht keine Kopie. Ohne Ausgleich augmentieren oder mehr Bilder labeln.".to_string());
     }
 
     let media_dir = dir.join("media");
@@ -202,7 +250,12 @@ pub fn augmentieren(
             })?;
             report.created += 1;
             neu_hier += 1;
-            if let Some(k) = klasse { *je_klasse.entry(k.clone()).or_default() += 1; }
+            if boxen {
+                // Neue Boxen je Klasse: eine Kopie vervielfacht alle Klassen im Bild.
+                for sh in &neue {
+                    if let Some(k) = project.classes.get(sh.cls()) { *je_klasse.entry(k.clone()).or_default() += 1; }
+                }
+            } else if let Some(k) = klasse { *je_klasse.entry(k.clone()).or_default() += 1; }
         }
         if neu_hier > 0 { report.originals += 1; }
     }
@@ -325,6 +378,8 @@ mod tests {
         let r = augmentieren(&t.0, &rezept(), 3, false, None, false, true, 1, |_, _| {}).unwrap();
         assert_eq!(r.created, 3);
         assert_eq!(r.originals, 1);
+        // Zuwachs in Boxen: eine Box je Kopie (mittig, faellt nie weg).
+        assert_eq!(r.per_class, vec![("Poller".to_string(), 3)]);
         let alle = load_samples(&t.0);
         let kopien: Vec<&StudioSample> = alle.iter().filter(|s| s.meta.augmented_from.is_some()).collect();
         assert_eq!(kopien.len(), 3);
@@ -355,6 +410,40 @@ mod tests {
         // Ohne Ersetzen kommen sie dazu, mit neuen Abwandlungen.
         let r = augmentieren(&t.0, &rezept(), 1, false, None, false, false, 2, |_, _| {}).unwrap();
         assert_eq!(r.total_copies, 5);
+    }
+
+    #[test]
+    fn ausgleich_ohne_bedarf_laesst_kopien_stehen() {
+        let t = projekt("classify", &["a", "b"]);
+        bild(&t.0, "s_a", "confirmed", Some("a"), vec![]);
+        bild(&t.0, "s_b", "confirmed", Some("b"), vec![]);
+        augmentieren(&t.0, &rezept(), 2, false, None, false, true, 1, |_, _| {}).unwrap();
+        let r = augmentieren(&t.0, &rezept(), 2, true, None, false, true, 2, |_, _| {}).unwrap();
+        assert!(r.nothing_to_balance);
+        assert_eq!((r.created, r.removed), (0, 0));
+        let kopien = load_samples(&t.0).into_iter().filter(|s| s.meta.augmented_from.is_some()).count();
+        assert_eq!(kopien, 4);
+    }
+
+    #[test]
+    fn ausgleich_boxen_alle_klassen_in_jedem_bild() {
+        // Wie das Obst-Projekt: jedes Bild hat alle Klassen, Zitrone ist am seltensten.
+        let bild = |a: usize, o: usize, l: usize| HashMap::from([(0, a), (1, o), (2, l)]);
+        let je_bild = vec![bild(3, 2, 2), bild(2, 2, 1), bild(2, 2, 2), bild(1, 1, 1), bild(2, 1, 1), bild(2, 2, 2)];
+        let plan = kopien_fuer_boxen(&je_bild, 3);
+        assert!(plan.iter().sum::<u32>() > 0, "es muss etwas entstehen: {:?}", plan);
+        // Bilder mit hohem Zitronen-Anteil zuerst, nicht das mit drei Aepfeln.
+        assert!(plan[3] >= plan[0]);
+        let mut zahl = [12usize, 10, 9];
+        for (m, k) in je_bild.iter().zip(&plan) { for (c, n) in m { zahl[*c] += n * *k as usize; } }
+        assert!(zahl[1] >= 12 && zahl[2] >= 12, "{:?}", zahl);
+        assert!(plan.iter().all(|k| *k <= 3));
+    }
+
+    #[test]
+    fn ausgleich_boxen_gleich_gross_nichts() {
+        let je_bild = vec![HashMap::from([(0, 2), (1, 2)]), HashMap::from([(0, 1), (1, 1)])];
+        assert_eq!(kopien_fuer_boxen(&je_bild, 5), vec![0, 0]);
     }
 
     #[test]

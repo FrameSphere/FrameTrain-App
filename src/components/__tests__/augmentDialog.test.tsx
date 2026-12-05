@@ -51,7 +51,7 @@ describe('AugmentDialog', () => {
     const lauf = invokeMock.mock.calls.find(c => c[0] === 'studio_augment')![1];
     expect(lauf).toMatchObject({ projectId: 'p1', copies: 3, balance: false, sampleIds: null, replace: true });
     expect(await screen.findByText('12 Kopien aus 4 Bildern erzeugt.')).toBeInTheDocument();
-    expect(screen.getByText(/1 Boxen lagen nach dem Drehen/)).toBeInTheDocument();
+    expect(screen.getByText(/Weggelassen: 1 Box\(en\)/)).toBeInTheDocument();
   });
 
   it('ohne Abwandlung keine Vorschau und kein Lauf', async () => {

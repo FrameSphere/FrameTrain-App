@@ -30,6 +30,9 @@ pub struct DatasetAugmentProbe {
     pub samples:      Vec<ProbeSample>,
     /// Warum es nicht geht — dann ist der Rest leer.
     pub problem:      Option<String>,
+    /// Derselbe Grund als Code fuer die Uebersetzung (mask, coco_voc, not_image,
+    /// keypoints, no_images, not_split).
+    pub problem_code: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -39,6 +42,8 @@ pub struct DatasetAugmentReport {
     pub created:       usize,
     pub dropped_boxes: usize,
     pub unreadable:    usize,
+    /// Kopien, die einer anderen Kopie desselben Bildes glichen und wegfielen.
+    pub identical:     usize,
 }
 
 #[derive(Debug)]
@@ -53,6 +58,30 @@ fn liegt_in_train(path: &Path, base: &Path) -> bool {
         .unwrap_or(false)
 }
 
+/// Warum sich ein Dataset nicht augmentieren laesst. Der Code geht an die
+/// Oberflaeche (die uebersetzt ihn), der Text an Fehlermeldungen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Problem { Mask, CocoVoc, NotImage, Keypoints, NoImages, NotSplit }
+
+impl Problem {
+    pub fn code(self) -> &'static str {
+        match self {
+            Problem::Mask => "mask", Problem::CocoVoc => "coco_voc", Problem::NotImage => "not_image",
+            Problem::Keypoints => "keypoints", Problem::NoImages => "no_images", Problem::NotSplit => "not_split",
+        }
+    }
+    pub fn text(self) -> &'static str {
+        match self {
+            Problem::Mask => "Masken-Datasets (Segmentierung mit PNG-Masken) lassen sich noch nicht augmentieren.",
+            Problem::CocoVoc => "COCO- und Pascal-VOC-Datasets lassen sich nicht direkt augmentieren. Über den Dataset Builder importieren, dort augmentieren und exportieren.",
+            Problem::NotImage => "Augmentieren gibt es für Bild-Datasets (YOLO oder Klassenordner).",
+            Problem::Keypoints => "Keypoint-Datasets (Pose) lassen sich nicht augmentieren: beim Spiegeln müssten linke und rechte Punkte getauscht werden.",
+            Problem::NoImages => "Im Dataset liegen keine Bilder (JPG, PNG, BMP, WebP).",
+            Problem::NotSplit => "Das Dataset ist nicht in train/val/test aufgeteilt. Erst aufteilen – sonst landen Kopien auch in der Validierung, und sie misst nur noch Wiedererkennen.",
+        }
+    }
+}
+
 fn yaml_hat_keypoints(base: &Path) -> bool {
     collect_files_recursive(base).iter()
         .filter(|p| p.extension().and_then(|e| e.to_str()).map(|e| e == "yaml" || e == "yml").unwrap_or(false))
@@ -60,16 +89,16 @@ fn yaml_hat_keypoints(base: &Path) -> bool {
 }
 
 /// Findet die Bilder in train und ihre Labels — oder sagt, warum es nicht geht.
-fn ziele(base: &Path, typ: &DatasetType) -> Result<Ziele, String> {
+fn ziele(base: &Path, typ: &DatasetType) -> Result<Ziele, Problem> {
     match typ {
         DatasetType::YoloBbox | DatasetType::FolderClass | DatasetType::PreSplit | DatasetType::Unknown => {}
-        DatasetType::ImageMask => return Err("Masken-Datasets (Segmentierung mit PNG-Masken) lassen sich noch nicht augmentieren.".to_string()),
+        DatasetType::ImageMask => return Err(Problem::Mask),
         DatasetType::CocoJson | DatasetType::PascalVoc =>
-            return Err("COCO- und Pascal-VOC-Datasets lassen sich nicht direkt augmentieren. Über den Dataset Builder importieren, dort augmentieren und exportieren.".to_string()),
-        _ => return Err("Augmentieren gibt es für Bild-Datasets (YOLO oder Klassenordner).".to_string()),
+            return Err(Problem::CocoVoc),
+        _ => return Err(Problem::NotImage),
     }
     if yaml_hat_keypoints(base) {
-        return Err("Keypoint-Datasets (Pose) lassen sich nicht augmentieren: beim Spiegeln müssten linke und rechte Punkte getauscht werden.".to_string());
+        return Err(Problem::Keypoints);
     }
     let mut train = Vec::new();
     let mut total = 0;
@@ -87,9 +116,9 @@ fn ziele(base: &Path, typ: &DatasetType) -> Result<Ziele, String> {
         if label.is_some() { mit_label += 1; }
         train.push(Ziel { image: img, label });
     }
-    if total == 0 { return Err("Im Dataset liegen keine Bilder (JPG, PNG, BMP, WebP).".to_string()); }
+    if total == 0 { return Err(Problem::NoImages); }
     if train.is_empty() {
-        return Err("Das Dataset ist nicht in train/val/test aufgeteilt. Erst aufteilen – sonst landen Kopien auch in der Validierung, und sie misst nur noch Wiedererkennen.".to_string());
+        return Err(Problem::NotSplit);
     }
     let kind = if matches!(typ, DatasetType::YoloBbox) || mit_label > 0 { "boxes" } else { "classes" };
     Ok(Ziele { kind, train, total })
@@ -126,7 +155,8 @@ pub async fn dataset_augment_probe(
     let base = ordner(&datasets_dir, &ds);
     tauri::async_runtime::spawn_blocking(move || {
         Ok(match ziele(&base, &ds.dataset_type) {
-            Err(problem) => DatasetAugmentProbe { kind: String::new(), train_images: 0, total_images: 0, samples: vec![], problem: Some(problem) },
+            Err(p) => DatasetAugmentProbe { kind: String::new(), train_images: 0, total_images: 0, samples: vec![],
+                problem: Some(p.text().to_string()), problem_code: Some(p.code().to_string()) },
             Ok(z) => {
                 // Gleichmaessig verteilt, nicht die ersten acht — die liegen oft
                 // alle in derselben Klasse.
@@ -142,7 +172,7 @@ pub async fn dataset_augment_probe(
                         }
                     }).collect(),
                 }).collect();
-                DatasetAugmentProbe { kind: z.kind.to_string(), train_images: z.train.len(), total_images: z.total, samples, problem: None }
+                DatasetAugmentProbe { kind: z.kind.to_string(), train_images: z.train.len(), total_images: z.total, samples, problem: None, problem_code: None }
             }
         })
     }).await.map_err(|e| e.to_string())?
@@ -158,24 +188,34 @@ fn freier_name(dir: &Path, stem: &str, k: u32, ext: &str) -> PathBuf {
 
 /// Schreibt die Kopien in den (bereits kopierten) Ordner. Ohne Tauri, damit
 /// es sich testen laesst. Rueckgabe: (Bilder in train, Kopien, weggefallene Boxen, unlesbar).
+/// Ergebnis von kopien_schreiben.
+#[derive(Debug, Default)]
+pub struct Geschrieben { pub train: usize, pub erzeugt: usize, pub weg: usize, pub unlesbar: usize, pub gleich: usize }
+
 pub fn kopien_schreiben(base: &Path, typ: &DatasetType, recipe: &Recipe, copies: u32, seed: u64,
-    mut fortschritt: impl FnMut(usize, usize)) -> Result<(usize, usize, usize, usize), String>
+    mut fortschritt: impl FnMut(usize, usize)) -> Result<Geschrieben, String>
 {
-    let z = ziele(base, typ)?;
+    let z = ziele(base, typ).map_err(|p| p.text().to_string())?;
     let gesamt = z.train.len() * copies as usize;
-    let (mut fertig, mut erzeugt, mut weg, mut unlesbar) = (0usize, 0usize, 0usize, 0usize);
+    let mut g = Geschrieben { train: z.train.len(), ..Default::default() };
+    let mut fertig = 0usize;
     fortschritt(0, gesamt);
     for t in &z.train {
         let shapes = shapes_aus(&t.label)?;
         let img = match augment::open_image(&t.image) {
             Ok(i) => i,
-            Err(_) => { unlesbar += 1; fertig += copies as usize; fortschritt(fertig, gesamt); continue; }
+            Err(_) => { g.unlesbar += 1; fertig += copies as usize; fortschritt(fertig, gesamt); continue; }
         };
         let key = t.image.strip_prefix(base).unwrap_or(&t.image).to_string_lossy().to_string();
         let stem = t.image.file_stem().unwrap_or_default().to_string_lossy().to_string();
         let img_dir = t.image.parent().unwrap_or(base);
+        // Schalter ohne Staerke (Spiegeln, Schwarz-weiss) ergeben bei wenigen
+        // Abwandlungen oft dieselbe Kopie zweimal — die bringt nichts.
+        let mut schon: Vec<Vec<u8>> = Vec::new();
         for k in 0..copies {
             let (bytes, neue, w, _, _) = augment::augment_one(&img, &shapes, recipe, &key, k, seed)?;
+            fertig += 1;
+            if schon.contains(&bytes) { g.gleich += 1; fortschritt(fertig, gesamt); continue; }
             let ziel = freier_name(img_dir, &stem, k + 1, "jpg");
             fs::write(&ziel, &bytes).map_err(|e| format!("{}: {}", ziel.display(), e))?;
             if let Some(lbl) = &t.label {
@@ -183,9 +223,9 @@ pub fn kopien_schreiben(base: &Path, typ: &DatasetType, recipe: &Recipe, copies:
                 let lbl_ziel = lbl.parent().unwrap_or(base).join(format!("{}.txt", neuer_stem));
                 fs::write(&lbl_ziel, augment::format_yolo(&neue)).map_err(|e| format!("{}: {}", lbl_ziel.display(), e))?;
             }
-            weg += w;
-            erzeugt += 1;
-            fertig += 1;
+            schon.push(bytes);
+            g.weg += w;
+            g.erzeugt += 1;
             fortschritt(fertig, gesamt);
         }
     }
@@ -194,7 +234,7 @@ pub fn kopien_schreiben(base: &Path, typ: &DatasetType, recipe: &Recipe, copies:
     for p in collect_files_recursive(base) {
         if p.extension().and_then(|e| e.to_str()) == Some("cache") { let _ = fs::remove_file(p); }
     }
-    Ok((z.train.len(), erzeugt, weg, unlesbar))
+    Ok(g)
 }
 
 #[tauri::command]
@@ -212,7 +252,7 @@ pub async fn dataset_augment(
     // Erst pruefen, dann kopieren: ein ungeteiltes Dataset soll nicht erst
     // vollstaendig kopiert werden, um dann abzubrechen.
     { let b = base.clone(); let t = ds.dataset_type.clone();
-      tauri::async_runtime::spawn_blocking(move || ziele(&b, &t).map(|_| ())).await.map_err(|e| e.to_string())??; }
+      tauri::async_runtime::spawn_blocking(move || ziele(&b, &t).map(|_| ()).map_err(|p| p.text().to_string())).await.map_err(|e| e.to_string())??; }
 
     let name = name.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())
         .unwrap_or_else(|| format!("{} (augmentiert)", ds.name));
@@ -235,7 +275,7 @@ pub async fn dataset_augment(
         })
     }).await.map_err(|e| e.to_string())?;
 
-    let (train_images, created, dropped_boxes, unreadable) = match ergebnis {
+    let Geschrieben { train: train_images, erzeugt: created, weg: dropped_boxes, unlesbar: unreadable, gleich: identical } = match ergebnis {
         Ok(r) => r,
         Err(e) => {
             // Ein halb augmentiertes Dataset ist schlimmer als keines.
@@ -262,7 +302,7 @@ pub async fn dataset_augment(
     update_metadata(&datasets_dir, |all| {
         if let Some(d) = all.iter_mut().find(|d| d.id == gespeichert.id) { *d = gespeichert.clone(); }
     })?;
-    Ok(DatasetAugmentReport { dataset: info, train_images, created, dropped_boxes, unreadable })
+    Ok(DatasetAugmentReport { dataset: info, train_images, created, dropped_boxes, unreadable, identical })
 }
 
 #[cfg(test)]
@@ -290,7 +330,7 @@ mod tests {
         }
         fs::write(t.0.join("labels/train.cache"), "alt").unwrap();
         let r = Recipe { flip_h: true, rotate: 5.0, ..Default::default() };
-        let (train, erzeugt, _, unlesbar) = kopien_schreiben(&t.0, &DatasetType::YoloBbox, &r, 2, 1, |_, _| {}).unwrap();
+        let Geschrieben { train, erzeugt, unlesbar, .. } = kopien_schreiben(&t.0, &DatasetType::YoloBbox, &r, 2, 1, |_, _| {}).unwrap();
         assert_eq!((train, erzeugt, unlesbar), (3, 6, 0));
         assert!(t.0.join("images/train/b0_aug1.jpg").is_file());
         assert!(t.0.join("images/train/b0_aug2.jpg").is_file());
@@ -303,6 +343,18 @@ mod tests {
     }
 
     #[test]
+    fn gleiche_kopien_werden_nicht_geschrieben() {
+        let t = Tmp(std::env::temp_dir().join(format!("ft_dsaug_{}", uuid::Uuid::new_v4())));
+        png(&t.0.join("train/katze/a.png"));
+        png(&t.0.join("test/katze/b.png"));
+        // Nur Schwarz-weiss: jede Kopie ist dieselbe.
+        let r = Recipe { grayscale: true, ..Default::default() };
+        let g = kopien_schreiben(&t.0, &DatasetType::FolderClass, &r, 3, 0, |_, _| {}).unwrap();
+        assert_eq!((g.erzeugt, g.gleich), (1, 2));
+        assert!(!t.0.join("train/katze/a_aug2.jpg").exists());
+    }
+
+    #[test]
     fn klassenordner_ohne_labels() {
         let t = Tmp(std::env::temp_dir().join(format!("ft_dsaug_{}", uuid::Uuid::new_v4())));
         png(&t.0.join("train/katze/a.png"));
@@ -310,7 +362,7 @@ mod tests {
         let r = Recipe { grayscale: true, ..Default::default() };
         let z = ziele(&t.0, &DatasetType::FolderClass).unwrap();
         assert_eq!((z.kind, z.train.len(), z.total), ("classes", 1, 2));
-        let (_, erzeugt, _, _) = kopien_schreiben(&t.0, &DatasetType::FolderClass, &r, 1, 0, |_, _| {}).unwrap();
+        let Geschrieben { erzeugt, .. } = kopien_schreiben(&t.0, &DatasetType::FolderClass, &r, 1, 0, |_, _| {}).unwrap();
         assert_eq!(erzeugt, 1);
         assert!(t.0.join("train/katze/a_aug1.jpg").is_file());
         assert!(!t.0.join("train/katze/a_aug1.txt").exists());
@@ -320,10 +372,10 @@ mod tests {
     fn ungeteilt_und_keypoints_werden_abgelehnt() {
         let t = Tmp(std::env::temp_dir().join(format!("ft_dsaug_{}", uuid::Uuid::new_v4())));
         png(&t.0.join("images/a.png"));
-        assert!(ziele(&t.0, &DatasetType::YoloBbox).unwrap_err().contains("aufgeteilt"));
+        assert!(ziele(&t.0, &DatasetType::YoloBbox).unwrap_err() == Problem::NotSplit);
         png(&t.0.join("images/train/a.png"));
         fs::write(t.0.join("data.yaml"), "kpt_shape: [17, 3]\n").unwrap();
-        assert!(ziele(&t.0, &DatasetType::YoloBbox).unwrap_err().contains("Keypoint"));
+        assert!(ziele(&t.0, &DatasetType::YoloBbox).unwrap_err() == Problem::Keypoints);
         assert!(ziele(&t.0, &DatasetType::CocoJson).is_err());
     }
 }
