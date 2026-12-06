@@ -148,9 +148,10 @@ function BenchScatter({ task, set, f, hover, onHover }: {
   const y = (v: number) => T + (H - T - B) * (1 - (v - lo) / (hi - lo || 1));
   const ticks = [lo, (lo + hi) / 2, hi];
   const seriesOf = (key: string) => task.series.find(m => m.key === key);
+  // Dieselbe Farbe wie Balken und Tabelle: sonst wurde ab der vierten Modellfarbe grau gezeichnet.
   const fillOf = (key: string) => {
     const s = seriesOf(key);
-    return s && s.color <= 3 ? seriesFill(s) : 'var(--ft-faint)';
+    return s ? seriesFill(s) : 'var(--ft-faint)';
   };
   const pos = new Map(points.map(p => [p.key, { x: x(p.msPerSample!), y: y(p.metric.fraction!) }]));
   const tight = findTightCluster(points.map(p => ({ key: p.key, ...pos.get(p.key)! })));
