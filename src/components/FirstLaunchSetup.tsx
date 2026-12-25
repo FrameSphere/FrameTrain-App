@@ -142,6 +142,7 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
   const [pluginsLoading, setPluginsLoading] = useState(false);
   const [selectedPlugins, setSelectedPlugins] = useState<Set<string>>(new Set([REQUIRED_PLUGIN_ID]));
   const [installing, setInstalling] = useState(false);
+  const [installError, setInstallError] = useState<string | null>(null);
   const [installProgress, setInstallProgress] = useState<Map<string, InstallProgress>>(new Map());
   
   // Python setup state
@@ -236,9 +237,19 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
       };
     };
     
-    setupListenersForPython();
+    // Abmelden, sobald die Phase wechselt: sonst meldet jeder weitere Versuch
+    // sein Ende mehrfach.
+    const cleanup = setupListenersForPython();
+    return () => { cleanup.then(fn => fn()); };
   }, [pythonSetupPhase]);
   
+  const retryPythonSetup = () => {
+    setPythonError('');
+    setInstallProgress(new Map());
+    setPythonSetupPhase('checking');
+    checkPythonDependencies();
+  };
+
   const loadPlugins = async () => {
     setPluginsLoading(true);
     setPluginsLoadError(null);
@@ -266,6 +277,10 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
   const setupListeners = async (): Promise<() => void> => {
     const unlistenProgress = await listen<InstallProgress>('plugin-install-progress', (event) => {
       setInstallProgress(prev => mergeProgress(prev, event.payload));
+      // Wie oben: das Scheitern kommt als Ereignis, nicht als Fehler von invoke.
+      if (event.payload.plugin_id === 'system' && event.payload.status === 'failed') {
+        setInstallError(event.payload.message || t('firstLaunch.plugins.progressFailed'));
+      }
     });
 
     const unlistenComplete = await listen('plugin-install-complete', () => {
@@ -308,6 +323,7 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
   
   const startInstallation = async () => {
     setInstalling(true);
+    setInstallError(null);
     setInstallProgress(new Map());
     
     try {
@@ -316,7 +332,7 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
       });
     } catch (error) {
       console.error('Installation failed:', error);
-      setInstalling(false);
+      setInstallError(String(error));
     }
   };
   
@@ -406,6 +422,7 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
             error={pythonError}
             currentTheme={currentTheme}
             installProgress={installProgress}
+            onRetry={retryPythonSetup}
           />
         )}
         
@@ -424,6 +441,8 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
             currentTheme={currentTheme}
             onTogglePlugin={togglePlugin}
             onStartInstallation={startInstallation}
+            installError={installError}
+            onBackToSelection={() => { setInstalling(false); setInstallError(null); }}
             onSkipSetup={skipSetup}
             getCategoryColor={getCategoryColor}
             getStatusColor={getStatusColor}
@@ -872,6 +891,7 @@ interface PythonSetupScreenProps {
   error: string;
   currentTheme: any;
   installProgress: Map<string, InstallProgress>;
+  onRetry: () => void;
 }
 
 const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
@@ -879,7 +899,8 @@ const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
   dependencyStatus,
   error,
   currentTheme,
-  installProgress
+  installProgress,
+  onRetry
 }) => {
   // Das Backend meldet den Gesamtfortschritt der Dependency-Installation unter
   // der Plugin-ID "system" (echter, schrittbasierter Prozentwert + Live-Text aus
@@ -990,10 +1011,10 @@ const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
               </div>
               
               <button
-                onClick={() => window.location.reload()}
+                onClick={onRetry}
                 className="w-full px-6 py-3 bg-gradient-to-r from-[var(--ft-accent)] to-[var(--ft-accent)] text-white rounded-xl transition-all font-semibold"
               >
-                {t('firstLaunch.python.restart')}
+                {t('firstLaunch.plugins.retry')}
               </button>
             </>
           )}
@@ -1017,6 +1038,8 @@ interface PluginSelectionScreenProps {
   currentTheme: any;
   onTogglePlugin: (id: string) => void;
   onStartInstallation: () => void;
+  installError: string | null;
+  onBackToSelection: () => void;
   onSkipSetup: () => void;
   getCategoryColor: (category: string) => string;
   getStatusColor: (status: string) => string;
@@ -1035,6 +1058,8 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
   currentTheme,
   onTogglePlugin,
   onStartInstallation,
+  installError,
+  onBackToSelection,
   onSkipSetup,
   getCategoryColor,
   getStatusColor
@@ -1226,12 +1251,35 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
         <div className="flex-1 flex flex-col p-8 overflow-y-auto">
           <div className="w-full max-w-3xl mx-auto">
             {/* Header */}
-            <div className="text-center mb-8">
-              <Loader2 className="w-16 h-16 text-blue-400 animate-spin mx-auto mb-4" />
-              <h2 className="text-2xl font-bold text-white mb-2">{t('firstLaunch.plugins.installing')}</h2>
-              <p className="text-gray-300">{t('firstLaunch.plugins.installingDesc')}</p>
-              <p className="text-sm text-gray-400 mt-4">{t('firstLaunch.plugins.estimatedTime')}</p>
-            </div>
+            {installError ? (
+              <div className="text-center mb-8" role="alert">
+                <AlertCircle className="w-16 h-16 text-red-400 mx-auto mb-4" />
+                <h2 className="text-2xl font-bold text-white mb-2">{t('firstLaunch.plugins.failedTitle')}</h2>
+                <p className="text-gray-300">{t('firstLaunch.plugins.failedDesc')}</p>
+                <p className="mt-4 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm text-left break-words">{installError}</p>
+                <div className="flex justify-center gap-3 mt-6">
+                  <button
+                    onClick={onBackToSelection}
+                    className="px-6 py-3 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-all border border-white/20"
+                  >
+                    {t('firstLaunch.plugins.backToSelection')}
+                  </button>
+                  <button
+                    onClick={onStartInstallation}
+                    className={`px-6 py-3 rounded-xl font-semibold text-white bg-gradient-to-r ${currentTheme.colors.gradient} hover:opacity-90 transition-all`}
+                  >
+                    {t('firstLaunch.plugins.retry')}
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="text-center mb-8">
+                <Loader2 className="w-16 h-16 text-blue-400 animate-spin mx-auto mb-4" />
+                <h2 className="text-2xl font-bold text-white mb-2">{t('firstLaunch.plugins.installing')}</h2>
+                <p className="text-gray-300">{t('firstLaunch.plugins.installingDesc')}</p>
+                <p className="text-sm text-gray-400 mt-4">{t('firstLaunch.plugins.estimatedTime')}</p>
+              </div>
+            )}
 
             {/* Globale Progress Bar (aus system-Event) */}
             {(() => {

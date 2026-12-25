@@ -45,6 +45,8 @@ pub fn run(opts: Options) -> i32 {
         }
     }
 
+    // Ohne Schluesselbund laeuft die App, vergisst aber die Anmeldung.
+    let keyring = crate::secret_store::probe();
     let python = python_env::resolve_python();
     let result = serde_json::json!({
         "ok": problems.is_empty(),
@@ -53,6 +55,7 @@ pub fn run(opts: Options) -> i32 {
         "preflight": preflight,
         "python": python,
         "own_env": python_env::is_managed(&python),
+        "keyring_error": keyring.err(),
         "problems": problems,
     });
     let text = serde_json::to_string_pretty(&result).unwrap_or_default();

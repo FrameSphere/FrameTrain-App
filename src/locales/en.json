@@ -620,10 +620,9 @@
       "errorTitle": "Setup could not be completed",
       "errorSubtitle": "Error during Python configuration",
       "nextSteps": "Next steps:",
-      "step1": "Install Python 3.8 or newer",
-      "step2": "Restart the app after installation",
+      "step1": "Fix the cause shown above",
+      "step2": "Then click “Try again”, packages already downloaded are kept",
       "step3": "If errors persist, check the logs",
-      "restart": "Restart App",
       "pythonNotInstalled": "Python is not installed or not available in PATH.\n\nSolutions:\n1. Install Python 3.10 to 3.13 from python.org\n2. Or use a package manager:\n   - macOS: brew install python3\n   - Windows: choco install python\n   - Linux: apt install python3 python3-venv\n\nAfter installation, please restart the app."
     },
     "plugins": {
@@ -643,7 +642,11 @@
       "waitNote": "If the window stops responding for a moment, please wait — the installation keeps running in the background.",
       "progressComplete": "Complete",
       "progressFailed": "Failed",
-      "progressInstalling": "Installing"
+      "progressInstalling": "Installing",
+      "retry": "Try again",
+      "backToSelection": "Back to selection",
+      "failedTitle": "Installation not finished",
+      "failedDesc": "Packages already installed are kept."
     },
     "pluginRegistry": {
       "seq_classification": {

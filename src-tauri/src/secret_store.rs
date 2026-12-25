@@ -5,6 +5,11 @@
 //
 //   - macOS   -> Keychain
 //   - Windows -> Credential Manager
+//   - Linux   -> Secret Service (GNOME-Schluesselbund, KWallet)
+//
+// Manche Linux-Systeme haben keinen Schluesselbund-Dienst. Dort bleiben die
+// Werte nur fuer die laufende Sitzung im Speicher — nie im Klartext auf der
+// Platte. Die Anmeldung klappt dann, ist aber nach dem Neustart weg.
 //
 // Konto-Trennung: Das Frontend nennt nur noch einen LOGISCHEN Namen
 // ("hf_token", "ai_key:anthropic", ...). Den Eintrag im Schluesselbund bildet
@@ -14,6 +19,7 @@
 // HF-Token lag unter einem festen Namen fuer alle Accounts.
 
 use keyring::{Entry, Error as KeyringError};
+use std::collections::HashMap;
 use std::sync::Mutex;
 use tauri::State;
 
@@ -68,17 +74,50 @@ fn current_account(state: &State<'_, AppState>, key: &str) -> Result<String, Str
 
 // ============ Rohzugriff auf ein Konto (nur intern) ============
 
+/// Ersatz fuer Linux ohne Schluesselbund-Dienst, siehe oben.
+static SESSION_ONLY: Mutex<Option<HashMap<String, String>>> = Mutex::new(None);
+
+fn session_only<R>(f: impl FnOnce(&mut HashMap<String, String>) -> R) -> R {
+    let mut guard = SESSION_ONLY.lock().unwrap_or_else(|e| e.into_inner());
+    f(guard.get_or_insert_with(HashMap::new))
+}
+
 fn raw_set(account: &str, value: &str) -> Result<(), String> {
-    entry(account)?
-        .set_password(value)
-        .map_err(|e| format!("Konnte Geheimnis nicht speichern: {}", e))
+    let result = entry(account).and_then(|e| e.set_password(value)
+        .map_err(|e| format!("Konnte Geheimnis nicht speichern: {}", e)));
+    if cfg!(target_os = "linux") {
+        if let Err(e) = result {
+            eprintln!("[Secrets] {} -- nur fuer diese Sitzung gemerkt", e);
+            session_only(|m| m.insert(account.to_string(), value.to_string()));
+            return Ok(());
+        }
+        session_only(|m| m.remove(account));
+    }
+    result
 }
 
 fn raw_get(account: &str) -> Result<Option<String>, String> {
+    if cfg!(target_os = "linux") {
+        if let Some(v) = session_only(|m| m.get(account).cloned()) { return Ok(Some(v)); }
+    }
     match entry(account)?.get_password() {
         Ok(v) => Ok(Some(v)),
         Err(KeyringError::NoEntry) => Ok(None),
         Err(e) => Err(format!("Konnte Geheimnis nicht lesen: {}", e)),
+    }
+}
+
+/// Behaelt der Schluesselbund dieses Rechners Werte wirklich? Prueft mit einem
+/// eigenen Eintrag, der danach wieder verschwindet. Fuer den Setup-Check.
+pub fn probe() -> Result<(), String> {
+    let account = format!("ft_setup_check_{}", std::process::id());
+    entry(&account)?.set_password("probe").map_err(|e| e.to_string())?;
+    // Neues Entry: der Platzhalter von keyring merkt sich Werte nur im selben.
+    let read = entry(&account)?.get_password().map_err(|e| e.to_string());
+    let _ = entry(&account)?.delete_credential();
+    match read?.as_str() {
+        "probe" => Ok(()),
+        other => Err(format!("Unerwarteter Wert ({} Zeichen)", other.len())),
     }
 }
 
@@ -114,6 +153,10 @@ fn raw_exists(account: &str) -> Result<bool, String> {
 
 /// Ein bereits fehlender Eintrag gilt als Erfolg (idempotent).
 fn raw_delete(account: &str) -> Result<(), String> {
+    // Lag der Wert nur im Speicher, gibt es keinen Dienst, der loeschen koennte.
+    if cfg!(target_os = "linux") && session_only(|m| m.remove(account)).is_some() {
+        return Ok(());
+    }
     match entry(account)?.delete_credential() {
         Ok(()) => Ok(()),
         Err(KeyringError::NoEntry) => Ok(()),
@@ -196,6 +239,11 @@ mod tests {
         assert!(account_for("", "hf_token").is_err());
         // Nutzer-ID kann den Namen nicht verbiegen
         assert_eq!(account_for("a_b/../c", "hf_token").unwrap(), "ft_hf_token_a_bc");
+    }
+
+    #[test]
+    fn schluesselbund_behaelt_werte() {
+        assert_eq!(probe(), Ok(()));
     }
 
     #[test]

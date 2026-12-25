@@ -179,6 +179,8 @@ def setup(program, out, plugins, timeout):
     data = json.loads(report.read_text(encoding="utf-8"))
     log(json.dumps(data, indent=2, ensure_ascii=False))
     problems = list(data["problems"])
+    if data["keyring_error"]:
+        problems.append("Schluesselbund speichert nicht, die Anmeldung ginge verloren: " + data["keyring_error"])
     if code != (0 if data["ok"] else 1):
         problems.append(f"Exit-Code {code} passt nicht zum Bericht")
     return problems

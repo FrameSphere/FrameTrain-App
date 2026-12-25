@@ -1,6 +1,6 @@
 [package]
 name = "frametrain-desktop"
-version = "1.12.8"
+version = "1.12.9"
 description = "FrameTrain Desktop App"
 authors = ["FrameTrain Team"]
 edition = "2021"
@@ -48,9 +48,11 @@ sha2 = "0.10"
 # Schon transitiv im Lockfile (ueber tauri), hier mit JPEG/WebP-Lesern.
 image = { version = "0.25", default-features = false, features = ["png", "jpeg", "webp", "bmp"] }
 
-# Sichere Ablage von API-Keys im OS-Schluesselbund (macOS Keychain / Windows Credential Manager).
-# Native Backends fuer die tatsaechlich ausgelieferten Plattformen.
-keyring = { version = "3", features = ["apple-native", "windows-native"] }
+# Sichere Ablage von API-Keys im OS-Schluesselbund (macOS Keychain, Windows
+# Credential Manager, Linux Secret Service = GNOME-Schluesselbund/KWallet).
+# Ohne Linux-Backend nimmt keyring dort stillschweigend einen Platzhalter, der
+# nichts speichert. "vendored" bindet libdbus ein, statt es beim Nutzer vorauszusetzen.
+keyring = { version = "3", features = ["apple-native", "windows-native", "sync-secret-service", "crypto-rust", "vendored"] }
 
 [features]
 default = []
