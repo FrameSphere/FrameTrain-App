@@ -624,7 +624,7 @@
       "step2": "Starte die App nach der Installation neu",
       "step3": "Falls weiterhin Fehler auftreten, überprüfe die Logs",
       "restart": "App neustarten",
-      "pythonNotInstalled": "Python ist nicht installiert oder nicht im PATH verfügbar.\n\nLösungen:\n1. Installiere Python 3.8+ von python.org\n2. Oder nutze einen Package Manager:\n   - macOS: brew install python3\n   - Windows: choco install python\n   - Linux: apt install python3\n\nNach der Installation, bitte starten Sie die App neu."
+      "pythonNotInstalled": "Python ist nicht installiert oder nicht im PATH verfügbar.\n\nLösungen:\n1. Installiere Python 3.10 bis 3.13 von python.org\n2. Oder nutze einen Package Manager:\n   - macOS: brew install python3\n   - Windows: choco install python\n   - Linux: apt install python3 python3-venv\n\nNach der Installation, bitte starten Sie die App neu."
     },
     "plugins": {
       "title": "Willkommen bei FrameTrain",
@@ -669,11 +669,11 @@
       "scanning": "System wird geprüft ...",
       "pythonFound": "Python {version}",
       "pythonMissing": "Python nicht gefunden",
-      "pythonInstallHint": "Installiere Python 3.8 oder neuer von python.org",
-      "pythonTooOld": "Version {version} ist zu alt. Python 3.8 oder neuer wird benötigt.",
+      "pythonInstallHint": "Installiere Python 3.10 bis 3.13 von python.org",
+      "pythonTooOld": "Version {version} ist zu alt. Python 3.10 bis 3.13 wird benötigt.",
       "pipFound": "pip verfügbar",
-      "pipMissing": "pip nicht gefunden",
-      "pipHint": "Ausführen: python3 -m ensurepip --upgrade",
+      "pipMissing": "pip oder venv nicht gefunden",
+      "pipHint": "Wie du es nachinstallierst, steht unten.",
       "diskFree": "{gb} GB freier Speicher",
       "diskUnknown": "Freier Speicher unbekannt",
       "diskHint": "Mindestens 6 GB werden für PyTorch und Modelle gebraucht",

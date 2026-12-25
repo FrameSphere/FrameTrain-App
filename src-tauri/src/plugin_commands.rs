@@ -19,7 +19,8 @@ pub struct PreFlightCheck {
     pub ok: bool,
     pub python_found: bool,
     pub python_version: Option<String>,
-    pub python_version_ok: bool,   // >= 3.8
+    pub python_version_ok: bool,   // siehe python_env::MIN_SUPPORTED
+    /// pip nutzbar — direkt oder ueber die eigene Umgebung (venv + ensurepip)
     pub pip_found: bool,
     pub free_gb: f64,
     pub free_gb_ok: bool,          // >= 6 GB
@@ -337,7 +338,7 @@ pub async fn repair_python_package(package: String) -> Result<String, String> {
     }
     tauri::async_runtime::spawn_blocking(move || {
         let python = get_python_executable();
-        let out = Command::new(&python).no_window()
+        let out = pip_command(&python)
             .args(["-m", "pip", "install", "--upgrade", "--force-reinstall", "--no-deps", "--progress-bar", "off", &package])
             .output().map_err(|e| e.to_string())?;
         if !out.status.success() {
@@ -413,51 +414,6 @@ fn mark_first_launch_complete() -> Result<(), String> {
 // PRE-FLIGHT HELPERS
 // ══════════════════════════════════════════════════════════════════
 
-/// Gibt (major, minor) zurück wenn Python-Version >= 3.8, sonst None
-fn parse_python_version(version_str: &str) -> Option<(u32, u32)> {
-    // "Python 3.11.4" oder "3.11.4"
-    let trimmed = version_str.trim().trim_start_matches("Python ");
-    let parts: Vec<&str> = trimmed.split('.').collect();
-    if parts.len() >= 2 {
-        let major = parts[0].parse::<u32>().ok()?;
-        let minor = parts[1].parse::<u32>().ok()?;
-        return Some((major, minor));
-    }
-    None
-}
-
-/// Prüft Python-Version aus stdout+stderr (manche Pythons schreiben auf stderr)
-fn get_python_version_string(cmd: &str) -> Option<String> {
-    if let Ok(out) = Command::new(cmd).no_window().arg("--version").output() {
-        let from_stdout = String::from_utf8_lossy(&out.stdout).trim().to_string();
-        let from_stderr = String::from_utf8_lossy(&out.stderr).trim().to_string();
-        let version_str = if !from_stdout.is_empty() { from_stdout } else { from_stderr };
-        if !version_str.is_empty() { return Some(version_str); }
-    }
-    None
-}
-
-/// Findet Python-Executable UND prüft Version >= 3.8.
-/// Gibt (executable, version_string, version_ok) zurück.
-fn find_valid_python() -> (Option<String>, Option<String>, bool) {
-    // Zeigt genau den Interpreter, den die App nutzt (siehe python_env).
-    let (path, version) = crate::python_env::resolve_python_with_version();
-    let ok = version.as_deref()
-        .and_then(parse_python_version)
-        .map(|(major, minor)| crate::python_env::is_supported((major, minor, 0)))
-        .unwrap_or(false);
-    (path, version, ok)
-}
-
-/// Prüft ob pip verfügbar ist für das gegebene Python
-fn check_pip(python: &str) -> bool {
-    Command::new(python).no_window()
-        .args(["-m", "pip", "--version"])
-        .output()
-        .map(|o| o.status.success())
-        .unwrap_or(false)
-}
-
 /// Freier Speicherplatz in GB für das Home-Verzeichnis
 fn get_free_disk_gb() -> f64 {
     // Wir nutzen ein Python-Einzeiler weil cross-platform sys-Crate nicht im Projekt ist
@@ -491,7 +447,50 @@ fn get_free_disk_gb() -> f64 {
     0.0
 }
 
-/// GPU-Detection: NVIDIA/CUDA via nvidia-smi + Python torch-check
+/// "12.4" → (12, 4)
+fn parse_major_minor(s: &str) -> Option<(u32, u32)> {
+    let (major, minor) = s.trim().split_once('.')?;
+    Some((major.parse().ok()?, minor.parse().ok()?))
+}
+
+/// CUDA-Version des Treibers aus der Kopfzeile von nvidia-smi:
+///   "| NVIDIA-SMI 550.54.14   Driver Version: 550.54.14   CUDA Version: 12.4  |"
+/// Neuere Treiber schreiben "KMD Version: ...  CUDA UMD Version: 13.5". Gesucht
+/// wird deshalb die erste Zahl hinter dem Doppelpunkt NACH "CUDA" — frueher
+/// zaehlte der erste Doppelpunkt der Zeile, und das war der des Treibers.
+fn parse_cuda_version(text: &str) -> Option<String> {
+    text.lines().find_map(|line| {
+        let after = &line[line.find("CUDA")?..];
+        let value = after[after.find(':')? + 1..].trim_start();
+        let num: String = value.chars().take_while(|c| c.is_ascii_digit() || *c == '.').collect();
+        parse_major_minor(&num).map(|_| num)   // "N/A" und "ERR!" fallen heraus
+    })
+}
+
+/// Hoechste "compute capability" aller Karten — CUDA nimmt die schnellste zuerst.
+fn highest_compute_cap(text: &str) -> Option<(u32, u32)> {
+    text.lines().filter_map(parse_major_minor).max()
+}
+
+/// Paketquelle fuer PyTorch nach Treiber und Kartengeneration. Stand der
+/// Quellen: 25.12.2026, geprueft fuer Windows und Linux mit Python 3.10-3.13.
+///  - cu130: ab Turing (7.5), braucht einen Treiber ab CUDA 13
+///  - cu126: letzte Quelle fuer Maxwell/Pascal/Volta, laeuft mit jedem
+///    12er-Treiber, kennt aber RTX 50 (Blackwell, 12.0) nicht
+///  - cu128: RTX 50 mit einem 12er-Treiber
+///  - cu118: Treiber, die nur CUDA 11 koennen
+fn torch_index_for(cuda: Option<&str>, cap: Option<(u32, u32)>) -> &'static str {
+    let blackwell = cap.map_or(false, |c| c >= (10, 0));
+    let before_turing = cap.map_or(false, |c| c < (7, 5));
+    match cuda.and_then(parse_major_minor).map(|(major, _)| major) {
+        Some(major) if major >= 13 => if before_turing { "cu126" } else { "cu130" },
+        Some(11) => "cu118",
+        // Unbekannte Version: cu126 stellt die geringsten Ansprueche
+        _ => if blackwell { "cu128" } else { "cu126" },
+    }
+}
+
+/// GPU-Detection: NVIDIA/CUDA via nvidia-smi
 fn detect_gpu() -> GpuInfo {
     // 1. nvidia-smi prüfen
     let (has_nvidia, cuda_ver, gpu_name) = if let Ok(out) = Command::new("nvidia-smi").no_window()
@@ -500,18 +499,10 @@ fn detect_gpu() -> GpuInfo {
     {
         if out.status.success() {
             let name = String::from_utf8_lossy(&out.stdout).trim().to_string();
-            // CUDA-Version aus nvidia-smi
             let cuda = Command::new("nvidia-smi").no_window()
                 .output()
                 .ok()
-                .and_then(|o| {
-                    let text = String::from_utf8_lossy(&o.stdout).to_string();
-                    // "CUDA Version: 12.1" aus dem Header
-                    text.lines()
-                        .find(|l| l.contains("CUDA Version"))
-                        .and_then(|l| l.split(':').nth(1))
-                        .map(|s| s.trim().to_string())
-                });
+                .and_then(|o| parse_cuda_version(&String::from_utf8_lossy(&o.stdout)));
             (true, cuda, if name.is_empty() { None } else { Some(name) })
         } else { (false, None, None) }
     } else { (false, None, None) };
@@ -525,29 +516,14 @@ fn detect_gpu() -> GpuInfo {
             .unwrap_or(false)
     };
 
-    // 3. Empfohlenen torch-Index ableiten
+    // 3. Empfohlenen torch-Index ableiten (MPS: PyTorch kommt direkt von PyPI)
     let recommended_torch_index = if has_nvidia {
-        // CUDA-Version parsen: "12.1" → "cu121"
-        cuda_ver.as_deref()
-            .and_then(|v| {
-                let parts: Vec<&str> = v.split('.').collect();
-                if parts.len() >= 2 {
-                    let major = parts[0].trim();
-                    let minor = parts[1].trim();
-                    // Torch unterstützt: cu118, cu121, cu124
-                    let major_n = major.parse::<u32>().unwrap_or(0);
-                    let minor_n = minor.parse::<u32>().unwrap_or(0);
-                    Some(match (major_n, minor_n) {
-                        (11, _)            => "cu118".to_string(),
-                        (12, 0..=2)        => "cu121".to_string(),
-                        (12, 3..=u32::MAX) => "cu124".to_string(),
-                        _                  => "cu121".to_string(),
-                    })
-                } else { None }
-            })
-            .unwrap_or_else(|| "cu121".to_string())
-    } else if is_apple_silicon {
-        "cpu".to_string()  // PyTorch für MPS kommt von PyPI direkt, kein Index nötig
+        let cap = Command::new("nvidia-smi").no_window()
+            .args(["--query-gpu=compute_cap", "--format=csv,noheader"])
+            .output()
+            .ok()
+            .and_then(|o| highest_compute_cap(&String::from_utf8_lossy(&o.stdout)));
+        torch_index_for(cuda_ver.as_deref(), cap).to_string()
     } else {
         "cpu".to_string()
     };
@@ -601,7 +577,10 @@ fn torch_needs_reinstall(python: &str, gpu: &GpuInfo) -> bool {
     if !gpu.has_nvidia_gpu { return false; }
     // Prüfe ob torch.cuda.is_available()
     let check = Command::new(python).no_window()
-        .args(["-c", "import torch; print('1' if torch.cuda.is_available() else '0')"])
+        // Nicht nur is_available(): eine RTX 50 mit einem zu alten Build meldet
+        // True und scheitert erst beim Rechnen ("no kernel image"). Andere Fehler
+        // (Speicher voll) sind kein Grund fuer eine Neuinstallation.
+        .args(["-c", "import torch\nok = torch.cuda.is_available()\nif ok:\n    try:\n        torch.ones(1, device='cuda') + 1\n    except Exception as e:\n        ok = 'no kernel image' not in str(e)\nprint('1' if ok else '0')"])
         .output();
     match check {
         Ok(out) if out.status.success() => {
@@ -619,6 +598,10 @@ fn torch_needs_reinstall(python: &str, gpu: &GpuInfo) -> bool {
 /// Pre-Flight-Check: alles prüfen bevor Installation startet
 #[tauri::command]
 pub async fn run_preflight_check() -> Result<PreFlightCheck, String> {
+    tauri::async_runtime::spawn_blocking(preflight_blocking).await.map_err(|e| e.to_string())
+}
+
+pub fn preflight_blocking() -> PreFlightCheck {
     let mut errors: Vec<String> = vec![];
     let mut warnings: Vec<String> = vec![];
 
@@ -627,35 +610,32 @@ pub async fn run_preflight_check() -> Result<PreFlightCheck, String> {
         std::env::consts::ARCH
     );
 
-    // 1. Python finden + Version prüfen
-    let (python_exe, python_ver, python_ver_ok) = find_valid_python();
-    let python_found = python_exe.is_some();
+    // 1. Python finden: genau das, in das (oder aus dem) installiert wird
+    use crate::python_env::{TargetError, install_hint, install_target, venv_hint};
+    let (version, python_ver_ok, pip_found) = match install_target() {
+        Ok(t) => (Some(t.version), true, true),
+        Err(TargetError::NoPython) => {
+            errors.push(format!("Python wurde nicht gefunden. {}", install_hint()));
+            (None, false, false)
+        }
+        Err(TargetError::TooOld(v)) => {
+            // torch, transformers 5, peft, accelerate und datasets gibt es nur noch
+            // fuer 3.10+; mit 3.9 kaemen alte Versionen, die nie getestet wurden.
+            errors.push(format!(
+                "Python {}.{}.{} ist zu alt. FrameTrain benötigt Python 3.10 bis 3.13. {}",
+                v.0, v.1, v.2, install_hint()
+            ));
+            (Some(v), false, false)
+        }
+        Err(TargetError::NoVenv { python, version }) => {
+            errors.push(format!("Dem Python unter {} fehlt das Modul venv. {}", python, venv_hint(version)));
+            (Some(version), true, false)
+        }
+    };
+    let python_found = version.is_some();
+    let python_ver = version.map(|(a, b, c)| format!("{}.{}.{}", a, b, c));
 
-    if !python_found {
-        errors.push(format!("Python wurde nicht gefunden. {}", crate::python_env::install_hint()));
-    } else if !python_ver_ok {
-        let ver = python_ver.as_deref().unwrap_or("?");
-        // torch, transformers 5, peft, accelerate und datasets gibt es nur noch
-        // fuer 3.10+; mit 3.9 kaemen alte Versionen, die nie getestet wurden.
-        errors.push(format!(
-            "Python {} ist zu alt. FrameTrain benötigt Python 3.10 bis 3.13. {}",
-            ver, crate::python_env::install_hint()
-        ));
-    }
-
-    // 2. pip prüfen
-    let pip_found = python_exe.as_deref()
-        .map(check_pip)
-        .unwrap_or(false);
-
-    if python_found && python_ver_ok && !pip_found {
-        errors.push(
-            format!("pip ist nicht verfügbar. Führe im Terminal aus: \"{}\" -m ensurepip --upgrade",
-                python_exe.as_deref().unwrap_or("python3"))
-        );
-    }
-
-    // 3. Speicherplatz
+    // 2. Speicherplatz
     let free_gb = get_free_disk_gb();
     let free_gb_ok = free_gb >= 6.0;
     if !free_gb_ok && free_gb > 0.0 {
@@ -671,17 +651,17 @@ pub async fn run_preflight_check() -> Result<PreFlightCheck, String> {
         ));
     }
 
-    // 4. GPU-Detection
+    // 3. GPU-Detection
     let gpu_info = detect_gpu();
     if gpu_info.has_nvidia_gpu {
         println!("[PreFlight] NVIDIA GPU gefunden: {:?}, CUDA: {:?}",
             gpu_info.gpu_name, gpu_info.cuda_version);
-    } else {
+    } else if !gpu_info.mps_available {
         warnings.push("Keine NVIDIA-GPU erkannt. Training läuft auf CPU (langsamer).".to_string());
     }
 
     let ok = errors.is_empty();
-    Ok(PreFlightCheck {
+    PreFlightCheck {
         ok,
         python_found,
         python_version: python_ver,
@@ -693,7 +673,7 @@ pub async fn run_preflight_check() -> Result<PreFlightCheck, String> {
         platform,
         errors,
         warnings,
-    })
+    }
 }
 
 #[tauri::command]
@@ -922,6 +902,9 @@ fn dependency_status_blocking() -> Result<Vec<DependencyStatus>, String> {
 
 #[tauri::command]
 pub async fn check_first_launch() -> Result<bool, String> {
+    // Erster Aufruf der Oberflaeche. Der Erststart-Test (scripts/erststart_test.py)
+    // wartet auf diese Zeile: sie belegt, dass die Webansicht wirklich laeuft.
+    println!("[App] Oberflaeche geladen");
     let path = settings_path()?;
     if !path.exists() { return Ok(true); }
     let json = std::fs::read_to_string(&path).map_err(|e| format!("Settings lesen: {}", e))?;
@@ -932,25 +915,54 @@ pub async fn check_first_launch() -> Result<bool, String> {
 
 #[tauri::command]
 pub async fn install_plugins(_app_handle: AppHandle, plugin_ids: Vec<String>, window: Window) -> Result<(), String> {
+    let report: Reporter = std::sync::Arc::new(move |event: InstallEvent| {
+        let _ = match event {
+            InstallEvent::Progress(p) => window.emit("plugin-install-progress", p),
+            InstallEvent::Complete => window.emit("plugin-install-complete", ()),
+        };
+    });
     // --- Schritt 0: Pre-Flight inline ---
-    let preflight = match run_preflight_check().await {
-        Ok(p) => p,
-        Err(e) => {
-            let _ = window.emit("plugin-install-progress", PluginInstallProgress {
-                plugin_id: "system".to_string(), status: "failed".to_string(),
-                message: format!("Pre-Flight-Check fehlgeschlagen: {}", e), progress: Some(0),
-            });
-            return Err(e);
-        }
-    };
+    let preflight = run_preflight_check().await?;
     if !preflight.ok {
         let msg = preflight.errors.join(" | ");
-        let _ = window.emit("plugin-install-progress", PluginInstallProgress {
-            plugin_id: "system".to_string(), status: "failed".to_string(),
-            message: msg.clone(), progress: Some(0),
-        });
+        report(InstallEvent::system("failed", msg.clone(), Some(0)));
         return Err(msg);
     }
+    // Laeuft im Hintergrund weiter; Fehler kommen als "failed"-Ereignis an.
+    tauri::async_runtime::spawn_blocking(move || {
+        let _ = install_blocking(plugin_ids, &preflight.gpu_info, &report);
+    });
+    Ok(())
+}
+
+pub enum InstallEvent {
+    Progress(PluginInstallProgress),
+    Complete,
+}
+
+impl InstallEvent {
+    fn system(status: &str, message: String, progress: Option<i32>) -> Self {
+        InstallEvent::Progress(PluginInstallProgress {
+            plugin_id: "system".to_string(), status: status.to_string(), message, progress,
+        })
+    }
+}
+
+/// Empfaenger der Fortschrittsmeldungen: das Fenster oder der Setup-Check.
+pub type Reporter = std::sync::Arc<dyn Fn(InstallEvent) + Send + Sync>;
+
+/// Installiert die Paketgruppen. Den Pre-Flight-Check macht der Aufrufer.
+pub fn install_blocking(plugin_ids: Vec<String>, gpu_info: &GpuInfo, report: &Reporter) -> Result<(), String> {
+    let t0 = Instant::now();
+    let fail = |msg: String, pct: i32| {
+        report(InstallEvent::system("failed", msg.clone(), Some(pct)));
+        msg
+    };
+    let target = crate::python_env::install_target()
+        .map_err(|_| fail(format!("Python wurde nicht gefunden. {}", crate::python_env::install_hint()), 0))?;
+    // Noch nicht fertig eingerichtet = die App nutzt die Umgebung noch nicht.
+    let new_env = target.create_env
+        || (crate::python_env::is_managed(&target.python) && crate::python_env::resolve_python() != target.python);
 
     // --- Schritt 1: Paketliste aufbauen ---
     // Torch wird separat behandelt (GPU-aware), daher hier raus
@@ -961,7 +973,9 @@ pub async fn install_plugins(_app_handle: AppHandle, plugin_ids: Vec<String>, wi
         ("pandas",          "Pandas"),
         ("pyarrow",         "PyArrow (Parquet)"),
     ];
-    if plugin_ids.iter().any(|id| id == "seq_classification") || plugin_ids.is_empty() {
+    // Eine neue Umgebung bekommt immer die Grundausstattung: wer nur eine
+    // Zusatzgruppe anfordert, stuende sonst danach ohne den Rest da.
+    if new_env || plugin_ids.iter().any(|id| id == "seq_classification") || plugin_ids.is_empty() {
         packages.extend([
             ("transformers",    "Transformers"),
             ("datasets",        "HuggingFace Datasets"),
@@ -993,7 +1007,7 @@ pub async fn install_plugins(_app_handle: AppHandle, plugin_ids: Vec<String>, wi
         // QLoRA (4/8 bit) mit PyTorch laeuft nur auf NVIDIA-Karten. Auf allen
         // anderen Rechnern waere bitsandbytes nur Ballast (und auf dem Mac
         // ohne GPU-Unterstuetzung gebaut).
-        if preflight.gpu_info.has_nvidia_gpu && !cfg!(target_os = "macos") {
+        if gpu_info.has_nvidia_gpu && !cfg!(target_os = "macos") {
             packages.push(("bitsandbytes", "bitsandbytes (QLoRA, NVIDIA)"));
         }
     }
@@ -1020,202 +1034,226 @@ pub async fn install_plugins(_app_handle: AppHandle, plugin_ids: Vec<String>, wi
     packages.retain(|(p, _)| seen.insert(*p));
 
     // Torch-Args nach GPU-Typ
-    let gpu_info = preflight.gpu_info.clone();
-    let torch_args = torch_install_args(&gpu_info);
+    let torch_args = torch_install_args(gpu_info);
     let torch_description = if gpu_info.has_nvidia_gpu {
         format!("PyTorch (CUDA {})", gpu_info.recommended_torch_index)
+    } else if gpu_info.mps_available {
+        "PyTorch".to_string()
     } else {
         "PyTorch (CPU)".to_string()
     };
 
-    // Gesamt-Schritte: pip-upgrade + torch + alle packages
+    // Gesamt-Schritte: pip-upgrade (samt Umgebung) + torch + alle packages
     let total_steps = 1 + 1 + packages.len();
 
-    tauri::async_runtime::spawn(async move {
-        let python = get_python_executable();
-        let t0 = Instant::now();
-        let mut step = 0usize;
+    let mut step = 0usize;
 
-        let emit_progress = |w: &Window, msg: &str, status: &str, pct: i32| {
-            let _ = w.emit("plugin-install-progress", PluginInstallProgress {
-                plugin_id: "system".to_string(),
-                status: status.to_string(),
-                message: msg.to_string(),
-                progress: Some(pct),
-            });
-        };
+    let emit_progress = |msg: &str, status: &str, pct: i32| {
+        report(InstallEvent::system(status, msg.to_string(), Some(pct)));
+    };
 
-        let pct = |s: usize| ((s as f32 / total_steps as f32) * 100.0) as i32;
+    let pct = |s: usize| ((s as f32 / total_steps as f32) * 100.0) as i32;
 
-        // --- Schritt 2: pip selbst upgraden ---
-        emit_progress(&window, "pip wird aktualisiert...", "installing_package", pct(step));
-        let _ = Command::new(&python).no_window()
-            .args(["-m", "pip", "install", "--quiet", "--upgrade", "pip"])
-            .output();
-        step += 1;
-        emit_progress(&window, "pip aktualisiert ✓", "package_complete", pct(step));
+    // --- Schritt 2: Umgebung anlegen, pip selbst upgraden ---
+    let python = if target.create_env {
+        emit_progress("Eigene Python-Umgebung wird angelegt...", "installing_package", pct(step));
+        crate::python_env::create_env(&target.python)
+            .map_err(|e| fail(format!("Die Python-Umgebung konnte nicht angelegt werden: {}", e), pct(step)))?
+    } else {
+        target.python.clone()
+    };
+    println!("[Deps] Installiere in {}", python);
+    emit_progress("pip wird aktualisiert...", "installing_package", pct(step));
+    let _ = pip_command(&python)
+        .args(["-m", "pip", "install", "--quiet", "--upgrade", "pip"])
+        .output();
+    step += 1;
+    emit_progress("pip aktualisiert ✓", "package_complete", pct(step));
 
-        // --- Schritt 3: Torch installieren (GPU-aware, mit Retry) ---
-        emit_progress(
-            &window,
-            &format!("Installiere {} (kann mehrere Minuten dauern)...", torch_description),
-            "installing_package",
-            pct(step),
+    // --- Schritt 3: Torch installieren (GPU-aware, mit Retry) ---
+    emit_progress(&format!("Installiere {} (kann mehrere Minuten dauern)...", torch_description),
+        "installing_package",
+        pct(step),
+    );
+
+    // Prüfe ob Torch Reinstall nötig (CPU-Torch aber NVIDIA-GPU vorhanden)
+    let torch_status = check_package_installed(&python, "torch");
+    let needs_reinstall = torch_status.installed && torch_needs_reinstall(&python, gpu_info);
+    // torch da, aber torchvision/torchaudio passen nicht zur torch-Version
+    let ecosystem_broken = torch_status.installed && torch_ecosystem_broken(&python);
+
+    if torch_status.installed && !needs_reinstall && !ecosystem_broken {
+        emit_progress(&format!("PyTorch bereits vorhanden ({}) ✓",
+                torch_status.version.as_deref().unwrap_or("✓")),
+            "package_complete",
+            pct(step + 1),
         );
-
-        // Prüfe ob Torch Reinstall nötig (CPU-Torch aber NVIDIA-GPU vorhanden)
-        let torch_status = check_package_installed(&python, "torch");
-        let needs_reinstall = torch_status.installed && torch_needs_reinstall(&python, &gpu_info);
-        // torch da, aber torchvision/torchaudio passen nicht zur torch-Version
-        let ecosystem_broken = torch_status.installed && torch_ecosystem_broken(&python);
-
-        if torch_status.installed && !needs_reinstall && !ecosystem_broken {
-            emit_progress(
-                &window,
-                &format!("PyTorch bereits vorhanden ({}) ✓",
-                    torch_status.version.as_deref().unwrap_or("✓")),
-                "package_complete",
-                pct(step + 1),
+    } else {
+        // Torch installieren (oder neu installieren für CUDA / Versionskonflikt)
+        // Kein --quiet: pip soll "Downloading torch (2.5 GB)..."-Zeilen liefern,
+        // damit die Live-Ausgabe waehrend des langen Downloads etwas anzeigt.
+        // --progress-bar off unterdrueckt nur den \r-Balken (der ohnehin nicht
+        // zeilenweise streamt), nicht die aussagekraeftigen Statuszeilen.
+        let mut torch_cmd_args = vec!["-m".to_string(), "pip".to_string(),
+            "install".to_string(), "--progress-bar".to_string(), "off".to_string()];
+        if needs_reinstall {
+            torch_cmd_args.push("--force-reinstall".to_string());
+            emit_progress("PyTorch wird für CUDA neu installiert...",
+                "installing_package",
+                pct(step),
             );
-        } else {
-            // Torch installieren (oder neu installieren für CUDA / Versionskonflikt)
-            // Kein --quiet: pip soll "Downloading torch (2.5 GB)..."-Zeilen liefern,
-            // damit die Live-Ausgabe waehrend des langen Downloads etwas anzeigt.
-            // --progress-bar off unterdrueckt nur den \r-Balken (der ohnehin nicht
-            // zeilenweise streamt), nicht die aussagekraeftigen Statuszeilen.
-            let mut torch_cmd_args = vec!["-m".to_string(), "pip".to_string(),
-                "install".to_string(), "--progress-bar".to_string(), "off".to_string()];
-            if needs_reinstall {
-                torch_cmd_args.push("--force-reinstall".to_string());
-                emit_progress(
-                    &window,
-                    "PyTorch wird für CUDA neu installiert...",
+        } else if ecosystem_broken {
+            // --upgrade nötig: sonst meldet pip "already satisfied" und lässt
+            // die inkompatiblen torchvision/torchaudio-Versionen stehen
+            torch_cmd_args.push("--upgrade".to_string());
+            emit_progress("torchvision/torchaudio passen nicht zur torch-Version — werden aktualisiert...",
+                "installing_package",
+                pct(step),
+            );
+        }
+        torch_cmd_args.extend(torch_args.clone());
+
+        let torch_result = run_pip_with_retry(&python, &torch_cmd_args, report, 2);
+
+        if let Err(e) = torch_result {
+            // Fallback: CPU-Torch wenn CUDA-Install fehlschlägt
+            if gpu_info.has_nvidia_gpu {
+                emit_progress("CUDA-Torch fehlgeschlagen, installiere CPU-Variante als Fallback...",
                     "installing_package",
                     pct(step),
                 );
-            } else if ecosystem_broken {
-                // --upgrade nötig: sonst meldet pip "already satisfied" und lässt
-                // die inkompatiblen torchvision/torchaudio-Versionen stehen
-                torch_cmd_args.push("--upgrade".to_string());
-                emit_progress(
-                    &window,
-                    "torchvision/torchaudio passen nicht zur torch-Version — werden aktualisiert...",
-                    "installing_package",
-                    pct(step),
-                );
-            }
-            torch_cmd_args.extend(torch_args.clone());
-
-            let torch_ok = run_pip_with_retry(&python, &torch_cmd_args, &window, 2);
-
-            if !torch_ok {
-                // Fallback: CPU-Torch wenn CUDA-Install fehlschlägt
-                if gpu_info.has_nvidia_gpu {
-                    emit_progress(
-                        &window,
-                        "CUDA-Torch fehlgeschlagen, installiere CPU-Variante als Fallback...",
-                        "installing_package",
-                        pct(step),
-                    );
-                    let fallback_args = vec!["-m".to_string(), "pip".to_string(),
-                        "install".to_string(), "--progress-bar".to_string(), "off".to_string(),
-                        "torch".to_string(), "torchvision".to_string(), "torchaudio".to_string()];
-                    let fallback_ok = run_pip_with_retry(&python, &fallback_args, &window, 1);
-                    if !fallback_ok {
-                        emit_progress(&window, "PyTorch konnte nicht installiert werden. Prüfe Internetverbindung und Speicherplatz.", "failed", pct(step));
-                        return;
-                    }
-                } else {
-                    emit_progress(&window, "PyTorch konnte nicht installiert werden. Prüfe Internetverbindung und Speicherplatz.", "failed", pct(step));
-                    return;
-                }
+                let fallback_args = vec!["-m".to_string(), "pip".to_string(),
+                    "install".to_string(), "--progress-bar".to_string(), "off".to_string(),
+                    "torch".to_string(), "torchvision".to_string(), "torchaudio".to_string()];
+                run_pip_with_retry(&python, &fallback_args, report, 1)
+                    .map_err(|e| fail(install_failed("PyTorch", &e), pct(step)))?;
+            } else {
+                return Err(fail(install_failed("PyTorch", &e), pct(step)));
             }
         }
-        step += 1;
+    }
+    step += 1;
 
-        // --- Schritt 4: Rest-Pakete ---
-        for (package, description) in &packages {
-            let current_pct = pct(step);
+    // --- Schritt 4: Rest-Pakete ---
+    for (package, description) in &packages {
+        let current_pct = pct(step);
 
-            // Skip wenn schon installiert
-            let already = check_package_installed(&python, package);
-            if already.installed {
-                println!("[Deps] {} bereits installiert ({}), überspringe",
-                    package, already.version.as_deref().unwrap_or("?"));
-                emit_progress(
-                    &window,
-                    &format!("{} bereits vorhanden ({}) ✓",
-                        description, already.version.as_deref().unwrap_or("✓")),
-                    "package_complete",
-                    current_pct,
-                );
-                step += 1;
-                continue;
-            }
-
-            emit_progress(
-                &window,
-                &format!("Installiere {} ({}/{})...", description, step, total_steps),
-                "installing_package",
-                current_pct,
-            );
-
-            // Mindestversion (MIN_VERSIONS) — hebt zu alte Pakete an.
-            let install_spec = install_spec(package);
-
-            let pip_args = vec!["-m".to_string(), "pip".to_string(),
-                "install".to_string(), "--progress-bar".to_string(), "off".to_string(),
-                install_spec.to_string()];
-
-            let ok = run_pip_with_retry(&python, &pip_args, &window, 2);
-            if !ok {
-                emit_progress(
-                    &window,
-                    &format!("Fehler beim Installieren von {}. Prüfe Internetverbindung.", package),
-                    "failed",
-                    current_pct,
-                );
-                return;
-            }
-
-            emit_progress(
-                &window,
-                &format!("{} installiert ✓", description),
+        // Skip wenn schon installiert
+        let already = check_package_installed(&python, package);
+        if already.installed {
+            println!("[Deps] {} bereits installiert ({}), überspringe",
+                package, already.version.as_deref().unwrap_or("?"));
+            emit_progress(&format!("{} bereits vorhanden ({}) ✓",
+                    description, already.version.as_deref().unwrap_or("✓")),
                 "package_complete",
                 current_pct,
             );
             step += 1;
+            continue;
         }
 
-        // --- Abschluss ---
-        let secs = t0.elapsed().as_secs();
-        let _ = mark_first_launch_complete();
-        emit_progress(
-            &window,
-            &format!("Alle Dependencies installiert! ({}m {}s)", secs / 60, secs % 60),
-            "complete",
-            100,
+        emit_progress(&format!("Installiere {} ({}/{})...", description, step, total_steps),
+            "installing_package",
+            current_pct,
         );
-        let _ = window.emit("plugin-install-complete", ());
-    });
+
+        // Mindestversion (MIN_VERSIONS) — hebt zu alte Pakete an.
+        let install_spec = install_spec(package);
+
+        let pip_args = vec!["-m".to_string(), "pip".to_string(),
+            "install".to_string(), "--progress-bar".to_string(), "off".to_string(),
+            install_spec.to_string()];
+
+        run_pip_with_retry(&python, &pip_args, report, 2)
+            .map_err(|e| fail(install_failed(package, &e), current_pct))?;
+
+        emit_progress(&format!("{} installiert ✓", description),
+            "package_complete",
+            current_pct,
+        );
+        step += 1;
+    }
+
+    // --- Abschluss ---
+    let secs = t0.elapsed().as_secs();
+    if crate::python_env::is_managed(&python) {
+        crate::python_env::mark_env_ready().map_err(|e| fail(e, 99))?;
+    }
+    let _ = mark_first_launch_complete();
+    emit_progress(&format!("Alle Dependencies installiert! ({}m {}s)", secs / 60, secs % 60),
+        "complete",
+        100,
+    );
+    report(InstallEvent::Complete);
     Ok(())
 }
 
-/// Führt einen pip-Befehl mit bis zu `retries` Versuchen aus.
-/// Gibt stderr-Meldungen über Events weiter. Gibt true zurück bei Erfolg.
-fn run_pip_with_retry(python: &str, args: &[String], window: &Window, retries: u32) -> bool {
+/// Laesst sich nach der Installation wirklich alles importieren, was die
+/// gewaehlten Gruppen brauchen? Fuer den Setup-Check.
+pub fn unusable_packages(plugin_ids: &[String]) -> Vec<String> {
+    let mut pkgs: Vec<&str> = vec!["pandas", "pyarrow"];
+    for id in plugin_ids {
+        let task = match id.as_str() {
+            "llm" => "causal_lm",
+            "generative" => "text_to_image_lora",
+            "yolo" => "detect",
+            _ => { pkgs.extend(NLP_EXTRA_PACKAGES); pkgs.extend(["librosa", "soundfile"]); "hf_image_classification" }
+        };
+        pkgs.extend(packages_for_task(task).1);
+    }
+    pkgs.sort();
+    pkgs.dedup();
+    let probes = probe_packages(&get_python_executable(), &pkgs);
+    pkgs.iter().filter_map(|p| match probes.get(*p) {
+        Some(ImportProbe { version: Some(v), .. }) if status_for(p, v.clone()).installed => None,
+        Some(ImportProbe { version: Some(v), .. }) => Some(format!("{} {} (zu alt)", p, v)),
+        Some(ImportProbe { error: Some(e), .. }) => Some(format!("{}: {}", p, e)),
+        _ => Some(format!("{}: nicht pruefbar", p)),
+    }).collect()
+}
+
+/// Python-Aufruf fuer pip. In der eigenen Umgebung gilt die pip-Einstellung
+/// "user = true" des Nutzers nicht — pip bricht dort sonst ab.
+fn pip_command(python: &str) -> Command {
+    let mut cmd = Command::new(python);
+    cmd.no_window();
+    if crate::python_env::is_managed(python) { cmd.env("PIP_USER", "0"); }
+    cmd
+}
+
+/// Meldung mit dem Grund, den pip nennt. Frueher stand hier immer "Prüfe
+/// Internetverbindung", auch wenn pip aus einem anderen Grund ablehnte.
+fn install_failed(what: &str, pip_error: &str) -> String {
+    format!("{} konnte nicht installiert werden: {}", what, pip_error)
+}
+
+/// Kern einer pip-Fehlerausgabe: die ERROR-Zeilen, sonst die letzten Zeilen.
+fn pip_error_summary(stderr: &str) -> String {
+    // Ohne Netz meldet pip nur "No matching distribution found"; der wahre Grund
+    // steht in den Warnungen davor.
+    if ["connection broken by", "Connection error", "ConnectionError", "ReadTimeoutError"].iter().any(|m| stderr.contains(m)) {
+        return "Keine Verbindung zum Paketserver. Prüfe die Internetverbindung und versuche es erneut.".to_string();
+    }
+    let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+    let errors: Vec<&str> = lines.iter().copied().filter(|l| l.to_lowercase().starts_with("error:")).collect();
+    let pick = if errors.is_empty() { &lines } else { &errors };
+    let text = pick[pick.len().saturating_sub(3)..].join(" | ");
+    if text.is_empty() { return "pip hat keinen Grund genannt".to_string(); }
+    text.chars().take(400).collect()
+}
+
+/// Führt einen pip-Befehl mit bis zu `retries` Wiederholungen aus.
+/// Im Fehlerfall steht im Ergebnis, was pip gemeldet hat.
+fn run_pip_with_retry(python: &str, args: &[String], report: &Reporter, retries: u32) -> Result<(), String> {
+    let info = |message: String| report(InstallEvent::system("installing_package", message, None));
+    let mut last_error = String::new();
     for attempt in 0..=retries {
         if attempt > 0 {
-            let _ = window.emit("plugin-install-progress", PluginInstallProgress {
-                plugin_id: "system".to_string(),
-                status: "installing_package".to_string(),
-                message: format!("Versuch {} von {}...", attempt + 1, retries + 1),
-                progress: None,
-            });
+            info(format!("Versuch {} von {}...", attempt + 1, retries + 1));
             std::thread::sleep(Duration::from_secs(3));
         }
 
-        let mut child = match Command::new(python).no_window()
+        let mut child = match pip_command(python)
             .args(args)
             .stdout(Stdio::piped())
             .stderr(Stdio::piped())
@@ -1223,29 +1261,20 @@ fn run_pip_with_retry(python: &str, args: &[String], window: &Window, retries: u
         {
             Ok(c) => c,
             Err(e) => {
-                let _ = window.emit("plugin-install-progress", PluginInstallProgress {
-                    plugin_id: "system".to_string(),
-                    status: "installing_package".to_string(),
-                    message: format!("Spawn-Fehler: {}", e),
-                    progress: None,
-                });
+                last_error = e.to_string();
+                info(format!("Spawn-Fehler: {}", e));
                 continue;
             }
         };
 
         // stdout live streamen (rate-limited)
         if let Some(stdout) = child.stdout.take() {
-            let wc = window.clone();
+            let report = report.clone();
             std::thread::spawn(move || {
                 let mut last = Instant::now();
                 for line in BufReader::new(stdout).lines().flatten() {
                     if last.elapsed() > Duration::from_millis(500) {
-                        let _ = wc.emit("plugin-install-progress", PluginInstallProgress {
-                            plugin_id: "system".to_string(),
-                            status: "installing_package".to_string(),
-                            message: line,
-                            progress: None,
-                        });
+                        report(InstallEvent::system("installing_package", line, None));
                         last = Instant::now();
                     }
                 }
@@ -1257,29 +1286,14 @@ fn run_pip_with_retry(python: &str, args: &[String], window: &Window, retries: u
             BufReader::new(e).lines().flatten().collect::<Vec<_>>().join("\n")
         }).unwrap_or_default();
 
-        let status = match child.wait() {
-            Ok(s) => s,
-            Err(_) => continue,
-        };
-
-        if status.success() {
-            return true;
+        match child.wait() {
+            Ok(s) if s.success() => return Ok(()),
+            Ok(_) => last_error = pip_error_summary(&stderr_buf),
+            Err(e) => last_error = e.to_string(),
         }
-
-        // Fehlerdetails weitergeben
-        if !stderr_buf.is_empty() {
-            // Nur die letzten 3 Zeilen — pip gibt oft lange Stacktraces
-            let last_lines: Vec<&str> = stderr_buf.lines().rev().take(3).collect();
-            let short_err = last_lines.into_iter().rev().collect::<Vec<_>>().join(" | ");
-            let _ = window.emit("plugin-install-progress", PluginInstallProgress {
-                plugin_id: "system".to_string(),
-                status: "installing_package".to_string(),
-                message: format!("pip-Fehler: {}", short_err),
-                progress: None,
-            });
-        }
+        info(format!("pip-Fehler: {}", last_error));
     }
-    false
+    Err(last_error)
 }
 
 #[tauri::command]
@@ -1703,5 +1717,43 @@ mod broken_package_tests {
     fn windows_pfad_und_pip_name() {
         let e = r"ImportError: DLL load failed while importing _imaging: C:\Python311\Lib\site-packages\PIL\_imaging.pyd";
         assert_eq!(broken_culprit(e).unwrap().package, "pillow");
+    }
+}
+
+#[cfg(test)]
+mod gpu_tests {
+    use super::*;
+
+    const ALT: &str = "Fri Dec 25 12:00:00 2026\n+---+\n| NVIDIA-SMI 550.54.14              Driver Version: 550.54.14      CUDA Version: 12.4     |\n|---+";
+
+    #[test]
+    fn cuda_version_nicht_treiberversion() {
+        assert_eq!(parse_cuda_version(ALT).as_deref(), Some("12.4"));
+        assert_eq!(parse_cuda_version("| NVIDIA-SMI 621.47   KMD Version: 621.47   CUDA UMD Version: 13.5 |").as_deref(), Some("13.5"));
+        assert_eq!(parse_cuda_version("| NVIDIA-SMI 470.1  Driver Version: 470.1  CUDA Version: N/A |"), None);
+        assert_eq!(parse_cuda_version("NVIDIA-SMI has failed"), None);
+    }
+
+    #[test]
+    fn paketquelle_nach_treiber_und_karte() {
+        let index = |cuda, cap| torch_index_for(cuda, highest_compute_cap(cap));
+        assert_eq!(index(Some("13.0"), "8.9\n"), "cu130");           // RTX 40
+        assert_eq!(index(Some("13.5"), "12.0\n"), "cu130");          // RTX 50
+        assert_eq!(index(Some("13.0"), "6.1\n"), "cu126");           // GTX 10
+        assert_eq!(index(Some("12.8"), "12.0\n"), "cu128");          // RTX 50, 12er-Treiber
+        assert_eq!(index(Some("12.4"), "8.6\n"), "cu126");           // RTX 30
+        assert_eq!(index(Some("11.8"), "7.5\n"), "cu118");
+        assert_eq!(index(Some("13.0"), "6.1\n8.9\n"), "cu130");      // zwei Karten
+        assert_eq!(index(None, "Field \"compute_cap\" is not a valid field"), "cu126");
+    }
+
+    #[test]
+    fn pip_nennt_den_grund() {
+        let e = "WARNING: x\nerror: externally-managed-environment\n\n× This environment is externally managed\nhint: See PEP 668";
+        assert_eq!(pip_error_summary(e), "error: externally-managed-environment");
+        assert_eq!(pip_error_summary("a\nb"), "a | b");
+        let offline = "WARNING: Retrying (Retry(total=0)) after connection broken by 'NewConnectionError': /simple/torch/\nERROR: No matching distribution found for torch";
+        assert!(pip_error_summary(offline).contains("Internetverbindung"));
+        assert!(!pip_error_summary("").is_empty());
     }
 }

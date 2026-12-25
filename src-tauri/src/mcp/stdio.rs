@@ -234,6 +234,9 @@ fn launch_app() -> Result<(), String> {
             }
         }
     }
+    // Im AppImage die Datei selbst starten: das Binary darin braucht die Pfade
+    // des Starters, und die nimmt no_window() Subprozessen weg.
+    let exe = std::env::var_os("APPIMAGE").map(std::path::PathBuf::from).unwrap_or(exe);
     std::process::Command::new(&exe)
         .no_window()
         .stdin(std::process::Stdio::null())

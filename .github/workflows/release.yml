@@ -261,6 +261,18 @@ jobs:
           echo "Bridge release: $BRIDGE_TAG"
           gh release upload "$BRIDGE_TAG" latest.json --clobber --repo "${{ github.repository }}"
 
+  # Laedt die eben veroeffentlichten Installer auf frische Rechner, startet die
+  # App und spielt die Einrichtung durch. Haelt das Release nicht auf, macht
+  # den Lauf aber rot, wenn auf einem System der Erststart scheitert.
+  erststart-test:
+    needs: [create-release, generate-latest-json]
+    if: ${{ !cancelled() && needs.generate-latest-json.result == 'success' }}
+    permissions:
+      contents: read
+    uses: ./.github/workflows/erststart-test.yml
+    with:
+      version: ${{ needs.create-release.outputs.version }}
+
   notify-release:
     needs: [create-release, build-tauri, generate-latest-json]
     if: ${{ !cancelled() && needs.generate-latest-json.result == 'success' }}

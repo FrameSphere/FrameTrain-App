@@ -18,6 +18,7 @@ mod init_versions;
 mod analysis_manager;
 mod test_manager;
 mod plugin_commands;
+mod setup_check;
 mod power_manager;
 mod model_host;
 mod synapse_service;
@@ -153,6 +154,10 @@ fn main() {
     let args: Vec<String> = std::env::args().collect();
     if mcp::stdio::requested(&args) {
         std::process::exit(mcp::stdio::run());
+    }
+    // Erststart ohne Oberflaeche pruefen (GitHub Actions, Support)
+    if let Some(opts) = setup_check::requested(&args) {
+        std::process::exit(setup_check::run(opts));
     }
 
     #[cfg(debug_assertions)]

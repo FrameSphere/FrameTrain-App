@@ -19,7 +19,13 @@
 //  - /usr/bin/python3 ist auf einem Mac ohne Entwicklerwerkzeuge nur ein
 //    Platzhalter, der beim Aufruf einen Installationsdialog oeffnet. Er wird nur
 //    gefragt, wenn die Command Line Tools wirklich da sind.
+//  - Pakete landen in einer eigenen virtuellen Umgebung (~/.frametrain/
+//    python-env). Homebrew, Ubuntu ab 23.04 und Debian 12 verweigern pip im
+//    System-Python (PEP 668). Ist sie fertig eingerichtet, gewinnt sie immer.
+//  - Wer schon ein eigenes Python mit torch hat, in das pip installieren darf,
+//    behaelt es: kein erneuter Download von mehreren Gigabyte nach dem Update.
 
+use std::path::{Path, PathBuf};
 use std::process::Command;
 use crate::command_ext::NoWindow;
 
@@ -197,7 +203,156 @@ fn fallback() -> String {
 }
 
 pub fn resolve_python() -> String {
+    if let Some(p) = managed_python() { return p; }
     choose(candidates(), &torch_works).map(|c| c.path).unwrap_or_else(fallback)
+}
+
+// ── Eigene Umgebung der App ──────────────────────────────────────────
+
+/// Liegt in der Umgebung, sobald eine Installation ganz durchgelaufen ist.
+/// Vorher nutzt die App sie nicht: bricht der Download ab, soll ein bis dahin
+/// funktionierendes Python nicht durch eine halbe Umgebung ersetzt sein.
+const READY_MARKER: &str = ".frametrain-ready";
+
+/// Im Home statt im App-Datenordner: dessen Pfad enthaelt auf dem Mac ein
+/// Leerzeichen, und unter Windows sind die Pfade in torch schon lang genug.
+pub fn managed_env_dir() -> Option<PathBuf> {
+    let dir = if crate::database::is_preview_build() { ".frametrain-preview" } else { ".frametrain" };
+    dirs::home_dir().map(|h| h.join(dir).join("python-env"))
+}
+
+fn env_python(dir: &Path) -> PathBuf {
+    if cfg!(target_os = "windows") { dir.join("Scripts").join("python.exe") } else { dir.join("bin").join("python") }
+}
+
+/// (major, minor) aus der pyvenv.cfg ("version = 3.12.4").
+fn cfg_version(cfg: &str) -> Option<(u32, u32)> {
+    cfg.lines().find_map(|l| {
+        let (key, value) = l.split_once('=')?;
+        if !key.trim().eq_ignore_ascii_case("version") { return None; }
+        parse_version(&format!("Python {}", value.trim())).map(|v| (v.0, v.1))
+    })
+}
+
+/// Interpreter der Umgebung, falls er laeuft. Zeigt ihr Basis-Python nach einem
+/// System-Update auf eine andere Version, findet es die Pakete unter
+/// lib/python3.x nicht mehr — dann gilt sie als kaputt und wird neu angelegt.
+fn usable_env(dir: &Path) -> Option<(String, (u32, u32, u32))> {
+    let cfg = std::fs::read_to_string(dir.join("pyvenv.cfg")).ok()?;
+    let python = env_python(dir).to_string_lossy().to_string();
+    let v = version_of(&python)?;
+    (is_supported(v) && cfg_version(&cfg) == Some((v.0, v.1))).then_some((python, v))
+}
+
+fn managed_python() -> Option<String> {
+    let dir = managed_env_dir()?;
+    if !dir.join(READY_MARKER).exists() { return None; }
+    usable_env(&dir).map(|(p, _)| p)
+}
+
+/// Gehoert dieser Interpreter zur Umgebung der App?
+pub fn is_managed(python: &str) -> bool {
+    managed_env_dir().map_or(false, |d| Path::new(python).starts_with(d))
+}
+
+/// Nach vollstaendiger Installation: ab jetzt nutzt die App die Umgebung.
+pub fn mark_env_ready() -> Result<(), String> {
+    let dir = managed_env_dir().ok_or("Home-Verzeichnis nicht gefunden")?;
+    std::fs::write(dir.join(READY_MARKER), "").map_err(|e| format!("Python-Umgebung: {}", e))
+}
+
+/// Was ein Interpreter zum Einrichten mitbringt.
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
+struct Traits {
+    /// venv UND ensurepip vorhanden (Debian/Ubuntu liefern sie getrennt aus)
+    venv: bool,
+    pip: bool,
+    /// pip wuerde ablehnen (PEP 668)
+    managed: bool,
+}
+
+fn traits_of(python: &str) -> Option<Traits> {
+    let script = "import sys, os, json, sysconfig, importlib.util as u\n\
+        has = lambda *m: all(u.find_spec(x) is not None for x in m)\n\
+        print('FT_PY ' + json.dumps({'venv': has('venv', 'ensurepip'), 'pip': has('pip'), \
+        'managed': sys.prefix == sys.base_prefix and os.path.exists(os.path.join(sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED'))}))";
+    let out = Command::new(python).no_window().args(["-c", script]).output().ok()?;
+    String::from_utf8_lossy(&out.stdout).lines()
+        .find_map(|l| l.strip_prefix("FT_PY "))
+        .and_then(|j| serde_json::from_str(j).ok())
+}
+
+/// Wohin die Pakete installiert werden.
+#[derive(Clone, Debug, PartialEq)]
+pub struct InstallTarget {
+    /// Interpreter, der installiert — bei `create_env` das Basis-Python.
+    pub python: String,
+    pub version: (u32, u32, u32),
+    pub create_env: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub enum TargetError {
+    NoPython,
+    TooOld((u32, u32, u32)),
+    /// Python passt, aber venv/ensurepip fehlen.
+    NoVenv { python: String, version: (u32, u32, u32) },
+}
+
+/// Regel ohne Prozessstarts, damit sie testbar ist.
+fn choose_target(
+    mut list: Vec<Candidate>,
+    has_torch: &dyn Fn(&str) -> bool,
+    traits: &dyn Fn(&str) -> Option<Traits>,
+) -> Result<InstallTarget, TargetError> {
+    rank(&mut list);
+    let supported: Vec<(&Candidate, Traits)> = list.iter()
+        .filter(|c| is_supported(c.version))
+        .map(|c| (c, traits(&c.path).unwrap_or_default()))
+        .collect();
+    let target = |c: &Candidate, create_env| InstallTarget { python: c.path.clone(), version: c.version, create_env };
+    // Bestehende Einrichtung im eigenen Python weiterverwenden
+    if let Some((c, _)) = supported.iter().find(|(c, t)| t.pip && !t.managed && has_torch(&c.path)) {
+        return Ok(target(c, false));
+    }
+    if let Some((c, _)) = supported.iter().find(|(_, t)| t.venv) {
+        return Ok(target(c, true));
+    }
+    match (supported.first(), list.first()) {
+        (Some((c, _)), _) => Err(TargetError::NoVenv { python: c.path.clone(), version: c.version }),
+        (None, Some(c)) => Err(TargetError::TooOld(c.version)),
+        (None, None) => Err(TargetError::NoPython),
+    }
+}
+
+pub fn install_target() -> Result<InstallTarget, TargetError> {
+    // Auch eine angefangene Umgebung weiterbenutzen: nach einem abgebrochenen
+    // Download muss sonst alles noch einmal geladen werden.
+    if let Some((python, version)) = managed_env_dir().and_then(|d| usable_env(&d)) {
+        if traits_of(&python).map_or(false, |t| t.pip) {
+            return Ok(InstallTarget { python, version, create_env: false });
+        }
+    }
+    choose_target(candidates(), &torch_works, &traits_of)
+}
+
+/// Legt die Umgebung an und gibt ihren Interpreter zurueck.
+pub fn create_env(base: &str) -> Result<String, String> {
+    let dir = managed_env_dir().ok_or("Home-Verzeichnis nicht gefunden")?;
+    if let Some(parent) = dir.parent() {
+        std::fs::create_dir_all(parent).map_err(|e| format!("{}: {}", parent.display(), e))?;
+    }
+    // --clear raeumt eine kaputte oder halb angelegte Umgebung weg.
+    let out = Command::new(base).no_window()
+        .args(["-m", "venv", "--clear"]).arg(&dir)
+        .output().map_err(|e| format!("{}: {}", base, e))?;
+    if !out.status.success() {
+        let text = format!("{}\n{}", String::from_utf8_lossy(&out.stdout), String::from_utf8_lossy(&out.stderr));
+        let lines: Vec<&str> = text.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
+        return Err(lines[lines.len().saturating_sub(4)..].join(" | "));
+    }
+    usable_env(&dir).map(|(p, _)| p)
+        .ok_or_else(|| format!("Python in {} startet nicht", dir.display()))
 }
 
 /// Wie `resolve_python`, zusaetzlich die Versionsnummer ("3.11.1") des
@@ -219,7 +374,18 @@ pub fn install_hint() -> String {
     } else if cfg!(target_os = "windows") {
         "Installiere Python 3.12 von https://www.python.org/downloads/windows/ (Haken bei \"Add python.exe to PATH\" setzen) und starte FrameTrain neu.".to_string()
     } else {
-        "Installiere Python 3.12 über die Paketverwaltung (z. B. sudo apt install python3.12 python3.12-venv python3-pip) und starte FrameTrain neu.".to_string()
+        // python3 statt python3.12: Ubuntu 22.04 und Debian 12 haben kein Paket
+        // python3.12, ihr python3 (3.10 bzw. 3.11) reicht aber aus.
+        "Installiere Python 3.10 bis 3.13 über die Paketverwaltung (Ubuntu/Debian: sudo apt install python3 python3-venv) und starte FrameTrain neu.".to_string()
+    }
+}
+
+/// Python ist da, aber ohne venv/ensurepip.
+pub fn venv_hint(version: (u32, u32, u32)) -> String {
+    if cfg!(target_os = "linux") {
+        format!("Führe im Terminal aus: sudo apt install python{}.{}-venv (andere Distributionen: das Paket mit venv und ensurepip) und klicke dann auf \"Erneut prüfen\".", version.0, version.1)
+    } else {
+        install_hint()
     }
 }
 
@@ -272,5 +438,53 @@ mod tests {
         assert_eq!(parse_version("Python 3.12.1"), Some((3, 12, 1)));
         assert_eq!(parse_version("Python 3.13.0rc1"), Some((3, 13, 0)));
         assert!(is_supported((3, 10, 0)) && !is_supported((3, 9, 18)));
+    }
+
+    // ── Eigene Umgebung ──
+
+    const FREE: Traits = Traits { venv: true, pip: true, managed: false };
+    const PEP668: Traits = Traits { venv: true, pip: true, managed: true };
+
+    #[test]
+    fn frischer_rechner_bekommt_eine_eigene_umgebung() {
+        for t in [FREE, PEP668] {
+            let got = choose_target(vec![c("py3.12", (3, 12, 4))], &|_| false, &|_| Some(t)).unwrap();
+            assert_eq!(got, InstallTarget { python: "py3.12".into(), version: (3, 12, 4), create_env: true });
+        }
+    }
+
+    #[test]
+    fn bestehendes_torch_bleibt_wo_es_ist() {
+        let list = vec![c("neu3.13", (3, 13, 0)), c("mein3.11", (3, 11, 1))];
+        let got = choose_target(list, &|p| p == "mein3.11", &|_| Some(FREE)).unwrap();
+        assert_eq!((got.python.as_str(), got.create_env), ("mein3.11", false));
+    }
+
+    #[test]
+    fn gesperrtes_python_mit_torch_braucht_trotzdem_eine_umgebung() {
+        let got = choose_target(vec![c("arch", (3, 13, 0))], &|_| true, &|_| Some(PEP668)).unwrap();
+        assert!(got.create_env);
+    }
+
+    #[test]
+    fn python_ohne_venv_wird_uebersprungen_oder_gemeldet() {
+        let no_venv = Traits { venv: false, pip: true, managed: true };
+        let traits = |p: &str| Some(if p == "ohne" { no_venv } else { FREE });
+        let list = vec![c("ohne", (3, 13, 0)), c("mit", (3, 12, 0))];
+        assert_eq!(choose_target(list, &|_| false, &traits).unwrap().python, "mit");
+        assert_eq!(choose_target(vec![c("ohne", (3, 12, 3))], &|_| false, &traits),
+            Err(TargetError::NoVenv { python: "ohne".into(), version: (3, 12, 3) }));
+    }
+
+    #[test]
+    fn zu_altes_und_fehlendes_python() {
+        assert_eq!(choose_target(vec![c("alt", (3, 9, 6))], &|_| true, &|_| Some(FREE)), Err(TargetError::TooOld((3, 9, 6))));
+        assert_eq!(choose_target(vec![], &|_| true, &|_| None), Err(TargetError::NoPython));
+    }
+
+    #[test]
+    fn version_aus_pyvenv_cfg() {
+        assert_eq!(cfg_version("home = /usr/bin\ninclude-system-site-packages = false\nversion = 3.12.4\n"), Some((3, 12)));
+        assert_eq!(cfg_version("home = /usr/bin\n"), None);
     }
 }
