@@ -25,11 +25,14 @@ interface Props {
   onApproved: (apiKey: string) => Promise<void>;
   /** Zum alten Weg (Zugangsschluessel, Business-Platz) */
   onUseKey: () => void;
+  /** Link frametrain://login: starten wie ein Klick auf den Knopf */
+  autoStart?: boolean;
+  onAutoStart?: () => void;
 }
 
 type Phase = 'idle' | 'starting' | 'waiting' | 'finishing';
 
-export default function BrowserLogin({ onApproved, onUseKey }: Props) {
+export default function BrowserLogin({ onApproved, onUseKey, autoStart = false, onAutoStart }: Props) {
   const { t, language } = useLanguage();
   const primary = usePrimaryButton();
   const [phase, setPhase] = useState<Phase>('idle');
@@ -111,6 +114,14 @@ export default function BrowserLogin({ onApproved, onUseKey }: Props) {
       }
     }
   };
+
+  useEffect(() => {
+    if (!autoStart) return;
+    onAutoStart?.();
+    if (phase === 'idle' && !active.current) void start();
+    // start ist pro Render neu; es zaehlt nur der Wunsch selbst
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [autoStart]);
 
   const cancel = async () => {
     const stopped = await invoke<boolean>('browser_login_cancel').catch(() => true);

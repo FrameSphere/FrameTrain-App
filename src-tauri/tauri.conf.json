@@ -22,7 +22,15 @@
     ],
     "resources": [
       "python"
-    ]
+    ],
+    "linux": {
+      "deb": {
+        "desktopTemplate": "linux/main.desktop"
+      },
+      "rpm": {
+        "desktopTemplate": "linux/main.desktop"
+      }
+    }
   },
   "app": {
     "withGlobalTauri": true,
@@ -82,6 +90,13 @@
     }
   },
   "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": [
+          "frametrain"
+        ]
+      }
+    },
     "fs": {
       "requireLiteralLeadingDot": true
     },

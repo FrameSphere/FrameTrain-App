@@ -4,13 +4,22 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, act } from '@testing-library/react';
 
-const { mockInvoke, openUrl } = vi.hoisted(() => ({ mockInvoke: vi.fn(), openUrl: vi.fn(() => Promise.resolve()) }));
+const { mockInvoke, openUrl, listeners } = vi.hoisted(() => ({
+  mockInvoke: vi.fn(), openUrl: vi.fn(() => Promise.resolve()), listeners: new Map<string, () => void>(),
+}));
 vi.mock('@tauri-apps/api/core', () => ({ invoke: mockInvoke }));
-vi.mock('@tauri-apps/api/event', () => ({ listen: () => Promise.resolve(() => {}) }));
+vi.mock('@tauri-apps/api/event', () => ({
+  listen: (event: string, fn: () => void) => {
+    listeners.set(event, fn);
+    return Promise.resolve(() => { listeners.delete(event); });
+  },
+}));
 vi.mock('@tauri-apps/plugin-shell', () => ({ open: openUrl }));
 vi.mock('../../mcp/bridge', () => ({ setMcpUser: vi.fn(), startMcpBridge: vi.fn() }));
 vi.mock('../../mcp/ApprovalDialog', () => ({ default: () => null }));
-vi.mock('../FirstLaunchSetup', () => ({ default: () => null }));
+vi.mock('../FirstLaunchSetup', () => ({
+  default: ({ onComplete }: { onComplete: () => void }) => <button onClick={onComplete}>eingerichtet</button>,
+}));
 vi.mock('../UpdateChecker', () => ({ UpdateChecker: () => null }));
 vi.mock('../TauriAutoUpdater', () => ({ TauriAutoUpdater: () => null }));
 vi.mock('../../team/teamApi', () => ({ runAutoShare: vi.fn(() => Promise.resolve(0)) }));
@@ -373,5 +382,101 @@ describe('Abmelden', () => {
     expect(calls('logout_user')).toEqual([{ revokeKey: DEVICE_KEY }]);
     await waitFor(() => expect(calls('clear_config')).toHaveLength(1));
     expect(await screen.findByRole('button', { name: L.browser.submit })).toBeTruthy();
+  });
+});
+
+describe('Link frametrain://login', () => {
+  let wanted: boolean;
+  beforeEach(() => {
+    wanted = false;
+    backend.take_login_link = () => { const w = wanted; wanted = false; return w; };
+  });
+  const openLink = () => act(async () => { wanted = true; listeners.get('login-link')!(); });
+  const starts = () => calls('browser_login_start').length;
+
+  it('startet die Browser-Anmeldung wie ein Klick, ein zweiter Link nicht noch einmal', async () => {
+    render(<App />);
+    await screen.findByRole('button', { name: L.browser.submit });
+    expect(starts()).toBe(0);
+    await openLink();
+    expect(await screen.findByText('BCDF-GHJK')).toBeTruthy();
+    await openLink();
+    expect(screen.getByText('BCDF-GHJK')).toBeTruthy();
+    expect(starts()).toBe(1);
+    expect(calls('browser_login_cancel')).toHaveLength(0);
+    // Abbrechen gilt: kein neuer Versuch ohne neuen Link
+    fireEvent.click(screen.getByRole('button', { name: L.browser.cancel }));
+    await screen.findByRole('button', { name: L.browser.submit });
+    expect(starts()).toBe(1);
+    await openLink();
+    expect(starts()).toBe(2);
+  });
+
+  it('startet der Link die App, folgt die Anmeldung direkt', async () => {
+    wanted = true;
+    render(<App />);
+    expect(await screen.findByText('BCDF-GHJK')).toBeTruthy();
+    expect(starts()).toBe(1);
+  });
+
+  it('beim ersten Start kommt zuerst die Einrichtung', async () => {
+    wanted = true;
+    backend.check_first_launch = () => true;
+    render(<App />);
+    const done = await screen.findByText('eingerichtet');
+    await act(async () => {});
+    expect(starts()).toBe(0);
+    await act(async () => { fireEvent.click(done); });
+    expect(await screen.findByText('BCDF-GHJK')).toBeTruthy();
+    expect(starts()).toBe(1);
+  });
+
+  it('wartet die automatische Anmeldung ab; angemeldet passiert nichts, auch nicht nach dem Abmelden', async () => {
+    const login = deferred<object>();
+    saved({ api_key: DEVICE_KEY, password: '' });
+    backend.login_user = () => login.promise;
+    wanted = true;
+    render(<App />);
+    await act(async () => {});
+    await act(async () => { login.resolve(session(DEVICE_KEY, true)); });
+    await user();
+    await openLink();
+    await act(async () => { fireEvent.click(screen.getByText('raus')); });
+    await screen.findByRole('button', { name: L.browser.submit });
+    expect(starts()).toBe(0);
+  });
+
+  it('fuehrt auch vom Hinweis-Bildschirm und aus der Maske mit Zugangsschluessel dorthin', async () => {
+    saved({ api_key: DEVICE_KEY, password: '' });
+    backend.login_user = () => err('access_expired');
+    const first = render(<App />);
+    await screen.findByText(L.issue.access_expired.title);
+    await openLink();
+    expect(await screen.findByText('BCDF-GHJK')).toBeTruthy();
+    first.unmount();
+
+    backend.load_config = () => Promise.reject('Keine Konfiguration gefunden');
+    render(<App />);
+    fireEvent.click(await screen.findByRole('button', { name: L.browser.useKey }));
+    await openLink();
+    expect(await screen.findByText('BCDF-GHJK')).toBeTruthy();
+    expect(starts()).toBe(2);
+  });
+
+  it('unterbricht keine laufende Anmeldung mit Zugangsschluessel und keine Platz-Frage', async () => {
+    saved({ api_key: OLD_KEY, password: 'geheim1' });
+    backend.login_user = () => err('seat_in_use', { deviceName: 'Mac von Ada' });
+    render(<App />);
+    const takeover = await screen.findByRole('button', { name: L.seat.takeover });
+    await openLink();
+    expect(screen.getByRole('button', { name: L.seat.takeover })).toBeTruthy();
+    const login = deferred<object>();
+    backend.login_user = () => login.promise;
+    fireEvent.click(takeover);
+    await openLink();
+    expect(starts()).toBe(0);
+    await act(async () => { login.resolve(session(OLD_KEY, false)); });
+    await user();
+    expect(starts()).toBe(0);
   });
 });

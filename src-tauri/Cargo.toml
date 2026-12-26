@@ -18,6 +18,10 @@ tauri-plugin-fs = "2"
 tauri-plugin-dialog = "2"
 tauri-plugin-updater = "2"
 tauri-plugin-process = "2"
+# frametrain://open und frametrain://login. Das Feature "deep-link" reicht den Link
+# eines zweiten Starts (Windows/Linux) an die laufende App weiter.
+tauri-plugin-deep-link = "2"
+tauri-plugin-single-instance = { version = "2", features = ["deep-link"] }
 # Hosting: Tastenkuerzel fuer den Schnell-Chat, systemweit.
 tauri-plugin-global-shortcut = "~2.3"
 # Hosting: lokale HTTP-API (klein, synchron, ohne eigenen Async-Stack).

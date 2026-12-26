@@ -21,5 +21,12 @@
         "trafficLightPosition": { "x": 22, "y": 24 }
       }
     ]
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": {
+        "schemes": ["frametrain-preview"]
+      }
+    }
   }
 }

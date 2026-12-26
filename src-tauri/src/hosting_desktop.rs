@@ -505,7 +505,9 @@ pub fn hosting_reset_screen_permission(app: tauri::AppHandle) -> Result<(), Stri
 /// Neustart nach erteilter Freigabe — macOS wendet sie erst danach an.
 #[tauri::command]
 pub fn hosting_restart_app(app: tauri::AppHandle) {
-    app.restart();
+    // Laeuft im Hauptthread, wo `restart` das Aufraeumen der Plugins auslaesst:
+    // sonst hielte sich der neue Prozess fuer einen zweiten Start.
+    app.request_restart();
 }
 
 /// Bildschirmfoto fuer den Schnell-Chat: Fenster verstecken, Bereich waehlen

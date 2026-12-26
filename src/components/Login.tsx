@@ -23,11 +23,15 @@ interface LoginProps {
   hint?: LoginHint | null;
   /** Browser-Login bestaetigt: Schluessel pruefen und anmelden */
   onBrowserApproved: (apiKey: string) => Promise<void>;
+  /** Link frametrain://login: Browser-Anmeldung ohne Klick starten */
+  autoStart?: boolean;
+  /** Wunsch erledigt oder verworfen */
+  onAutoStart?: () => void;
 }
 
 const SEAT_PASSWORD_MIN = 8;
 
-export default function Login({ onLogin, onBrowserApproved, resume = null, notice = null, hint = null }: LoginProps) {
+export default function Login({ onLogin, onBrowserApproved, resume = null, notice = null, hint = null, autoStart = false, onAutoStart }: LoginProps) {
   // Business-Plaetze haben kein Website-Konto und brauchen den Zugangsschluessel
   const [mode, setMode] = useState<'browser' | 'key'>(resume || notice ? 'key' : 'browser');
   const [expired, setExpired] = useState(false);
@@ -38,7 +42,7 @@ export default function Login({ onLogin, onBrowserApproved, resume = null, notic
   const [loading, setLoading] = useState(false);
   const [needsDesktopPassword, setNeedsDesktopPassword] = useState(false);
   // Business-Platz: Passwort festlegen oder Platz von anderem Geraet uebernehmen
-  const [seat, setSeat] = useState<SeatLoginError | null>(null);
+  const [seat, setSeat] = useState<SeatLoginError | null>(() => (resume ? parseSeatLoginError(resume.error) : null));
   const [newPassword, setNewPassword] = useState('');
   const [newPasswordConfirm, setNewPasswordConfirm] = useState('');
   const { currentTheme } = useTheme();
@@ -52,6 +56,13 @@ export default function Login({ onLogin, onBrowserApproved, resume = null, notic
     setPassword(resume.password);
     setSeat(parseSeatLoginError(resume.error));
   }, [resume]);
+
+  useEffect(() => {
+    if (!autoStart || mode === 'browser' && !seat) return; // startet BrowserLogin
+    // Mitten in einer Anmeldung: der Link holt nur das Fenster nach vorn
+    if (loading || seat) onAutoStart?.();
+    else { setError(''); setMode('browser'); }
+  }, [autoStart, mode, seat, loading, onAutoStart]);
 
   const fail = (err: unknown) => {
     const seatError = parseSeatLoginError(err);
@@ -154,7 +165,7 @@ export default function Login({ onLogin, onBrowserApproved, resume = null, notic
         )}
 
         {mode === 'browser' && !seat ? (
-          <BrowserLogin onApproved={onBrowserApproved} onUseKey={() => { setError(''); setMode('key'); }} />
+          <BrowserLogin autoStart={autoStart} onAutoStart={onAutoStart} onApproved={onBrowserApproved} onUseKey={() => { setError(''); setMode('key'); }} />
         ) : seat?.code === 'seat_password' ? (
           /* Business-Platz, erste Anmeldung: eigenes Passwort festlegen */
           <form onSubmit={setSeatPassword} className="ft-sheet rounded-[20px] p-8">

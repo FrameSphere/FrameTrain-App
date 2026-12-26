@@ -6,7 +6,8 @@
 
 Laeuft auf frischen GitHub-Rechnern (.github/workflows/erststart-test.yml):
  1. Installer ausfuehren (.dmg, -setup.exe, .AppImage, .deb)
- 2. App starten, auf die Oberflaeche warten, Bildschirmfoto machen
+ 2. App starten, auf die Oberflaeche warten, Bildschirmfoto machen,
+    frametrain://open ueber das System aufrufen (nur Hinweis, wenn es scheitert)
  3. Einrichtung wie beim Erststart (--setup-check): System-Check, Pakete
     installieren, alles importieren
  4. App noch einmal starten: ueberlebt sie den Zustand nach der Einrichtung?
@@ -126,6 +127,25 @@ def stop(proc):
         proc.wait()
 
 
+def check_link(log_file):
+    """Kennt das System frametrain:// und kommt der Link in der laufenden App an?"""
+    url = "frametrain://open"
+    try:
+        if sys.platform == "win32":
+            os.startfile(url)
+        else:
+            subprocess.run(["open" if sys.platform == "darwin" else "xdg-open", url], check=True, timeout=30)
+        end = time.time() + 20
+        while time.time() < end:
+            if b"[Link] Open" in log_file.read_bytes():
+                log("   Link frametrain://open angekommen")
+                return
+            time.sleep(0.5)
+        warn(f"{url} kam nicht in der laufenden App an")
+    except (OSError, subprocess.SubprocessError) as e:
+        warn(f"{url} laesst sich nicht oeffnen: {e}")
+
+
 def start_app(program, out, name, timeout, settle):
     """Startet die Oberflaeche. Gibt eine Fehlermeldung zurueck oder None."""
     log(f"== App starten ({name})")
@@ -155,6 +175,9 @@ def start_app(program, out, name, timeout, settle):
         if not ready.is_set():
             return f"Oberflaeche nach {timeout}s nicht geladen, siehe {name}.log und {name}.png"
         log("   Oberflaeche geladen, App laeuft")
+        check_link(out / f"{name}.log")
+        if proc.poll() is not None:
+            return f"App hat sich nach dem Link beendet (Code {proc.returncode}), siehe {name}.log"
         return None
     finally:
         if proc.poll() is None:

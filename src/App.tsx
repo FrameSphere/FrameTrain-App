@@ -187,6 +187,8 @@ function App() {
   const [issue, setIssue] = useState<Issue | null>(null);
   const [isFirstLaunch, setIsFirstLaunch] = useState<boolean | null>(null);
   const [showFirstLaunch, setShowFirstLaunch] = useState(false);
+  // frametrain://login: Browser-Anmeldung starten, sobald die Maske da ist
+  const [loginLink, setLoginLink] = useState(false);
 
   // KI-Clients (MCP): Werkzeug-Manifest melden und Aufrufe annehmen.
   // Ohne die Rust-Seite laeuft die App unveraendert weiter (Aufrufe abgesichert).
@@ -266,6 +268,29 @@ function App() {
     booted.current = true;
     checkFirstLaunch();
   }, []);
+
+  // Der Link kann die App erst gestartet haben: nach dem Anmelden des Zuhoerers
+  // einmal nachsehen, danach bei jedem weiteren Link.
+  useEffect(() => {
+    let disposed = false;
+    let unlisten: (() => void) | undefined;
+    const take = async () => {
+      const wanted = await invoke<boolean>('take_login_link').catch(() => false);
+      if (wanted === true && !disposed) setLoginLink(true);
+    };
+    listen('login-link', () => { void take(); })
+      .then(fn => { if (disposed) fn(); else unlisten = fn; })
+      .catch(() => {})
+      .then(() => { if (!disposed) void take(); });
+    return () => { disposed = true; unlisten?.(); };
+  }, []);
+
+  useEffect(() => {
+    // Einrichtung und automatische Anmeldung gehen vor
+    if (!loginLink || loading || isFirstLaunch !== false) return;
+    if (isAuthenticated) setLoginLink(false);
+    else if (issue) setIssue(null);
+  }, [loginLink, loading, isFirstLaunch, isAuthenticated, issue]);
 
   const checkFirstLaunch = async () => {
     try {
@@ -438,6 +463,7 @@ function App() {
     console.log('[App] First launch complete, checking auth...');
     setShowFirstLaunch(false);
     setIsFirstLaunch(false);
+    setLoading(true); // Anmeldemaske erst, wenn klar ist, ob jemand angemeldet ist
     checkAuth();
   };
 
@@ -510,6 +536,8 @@ function App() {
                   resume={resumeLogin}
                   notice={logoutNotice}
                   hint={loginHint}
+                  autoStart={loginLink}
+                  onAutoStart={() => setLoginLink(false)}
                 />
               )}
             </div>

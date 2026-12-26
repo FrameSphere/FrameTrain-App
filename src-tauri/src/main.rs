@@ -41,6 +41,7 @@ mod ai_proxy;
 mod mcp;
 mod team_sync;
 mod app_menu;
+mod app_link;
 
 use std::fs;
 use std::sync::{Arc, Mutex};
@@ -168,12 +169,14 @@ fn main() {
     // MCP-Stdio-Bruecke (Claude Desktop): VOR allem anderen abzweigen – kein Tauri,
     // keine Fenster, keine Datenbank, nichts auf stdout ausser JSON-RPC.
     let args: Vec<String> = std::env::args().collect();
-    if mcp::stdio::requested(&args) {
-        std::process::exit(mcp::stdio::run());
-    }
-    // Erststart ohne Oberflaeche pruefen (GitHub Actions, Support)
-    if let Some(opts) = setup_check::requested(&args) {
-        std::process::exit(setup_check::run(opts));
+    if !app_link::started_by_link(&args) {
+        if mcp::stdio::requested(&args) {
+            std::process::exit(mcp::stdio::run());
+        }
+        // Erststart ohne Oberflaeche pruefen (GitHub Actions, Support)
+        if let Some(opts) = setup_check::requested(&args) {
+            std::process::exit(setup_check::run(opts));
+        }
     }
 
     #[cfg(debug_assertions)]
@@ -208,7 +211,14 @@ fn main() {
 
     let context = tauri::generate_context!();
 
-    tauri::Builder::default()
+    let mut builder = tauri::Builder::default();
+    // Vor allen anderen Plugins (siehe app_link.rs)
+    if app_link::single_instance_wanted(&context.config().identifier) {
+        builder = builder.plugin(app_link::single_instance());
+    }
+
+    builder
+        .plugin(tauri_plugin_deep_link::init())
         .manage(AppState { db: Mutex::new(db) })
         .manage(Arc::new(Mutex::new(training_manager::TrainingState::default())))
         .manage(Arc::new(Mutex::new(test_manager::TestState::default())))
@@ -228,6 +238,7 @@ fn main() {
             mcp::setup(app.handle());
             // Hilfe → Tastenkuerzel (⌘/), damit macOS ⌘⇧7 nicht abfaengt
             app_menu::setup(app.handle());
+            app_link::setup(app.handle());
             Ok(())
         })
         .plugin(tauri_plugin_os::init())
@@ -245,6 +256,7 @@ fn main() {
             clear_config,
             force_quit_app,
             open_path_in_finder,
+            app_link::take_login_link,
             device_login::browser_login_start,
             device_login::browser_login_reopen,
             device_login::browser_login_cancel,
