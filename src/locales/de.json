@@ -25,6 +25,115 @@
     "home": "Start"
   },
   "home": {
+    "first": {
+      "intro": "Wähle ein Ziel. Darunter siehst du den Weg dorthin, trainiert wird auf diesem Rechner.",
+      "way": "Der Weg zum eigenen Modell",
+      "cta": "Modell aussuchen",
+      "own": "Ich habe schon ein Modell",
+      "video": "Video: Erstes Modell trainieren",
+      "names": {
+        "data": "Daten",
+        "training": "Training",
+        "test": "Test",
+        "use": "Nutzung"
+      },
+      "steps": {
+        "model": "Ein fertiges Modell ist der Ausgangspunkt",
+        "training": "Das Modell lernt aus deinen Beispielen",
+        "use": "In deinen Programmen und Abläufen"
+      },
+      "curve": {
+        "error": "Fehler",
+        "time": "Zeit"
+      },
+      "uses": {
+        "chat": "Schnell-Chat",
+        "api": "API",
+        "apps": "Applications"
+      },
+      "goals": {
+        "text": {
+          "label": "Texte einordnen",
+          "data": "Deine Texte mit der richtigen Antwort",
+          "test": "Sehen, wie es neue Texte einordnet",
+          "samples": {
+            "0": {
+              "in": "Kam viel zu spät an",
+              "out": "Beschwerde"
+            },
+            "1": {
+              "in": "Alles bestens, danke",
+              "out": "Lob"
+            },
+            "2": {
+              "in": "Habt ihr das in Blau?",
+              "out": "Frage"
+            },
+            "3": {
+              "in": "Schon wieder kaputt",
+              "out": "Beschwerde"
+            }
+          }
+        },
+        "image": {
+          "label": "Bilder einordnen",
+          "data": "Deine Bilder mit der richtigen Antwort",
+          "test": "Sehen, wie es neue Bilder einordnet",
+          "samples": {
+            "0": {
+              "out": "Katze"
+            },
+            "1": {
+              "out": "Hund"
+            },
+            "2": {
+              "out": "Vogel"
+            },
+            "3": {
+              "out": "Fisch"
+            }
+          }
+        },
+        "objects": {
+          "label": "Objekte finden",
+          "data": "Deine Bilder mit markierten Objekten",
+          "test": "Sehen, was es in neuen Bildern findet",
+          "samples": {
+            "0": {
+              "out": "Auto"
+            },
+            "1": {
+              "out": "Fahrrad"
+            },
+            "2": {
+              "out": "Bus"
+            },
+            "3": {
+              "out": "Auto"
+            }
+          }
+        },
+        "speech": {
+          "label": "Sprache erkennen",
+          "data": "Deine Aufnahmen mit dem gesprochenen Text",
+          "test": "Sehen, was es in neuen Aufnahmen versteht",
+          "samples": {
+            "0": {
+              "out": "Guten Morgen"
+            },
+            "1": {
+              "out": "Licht an"
+            },
+            "2": {
+              "out": "Bis gleich"
+            },
+            "3": {
+              "out": "Licht aus"
+            }
+          }
+        }
+      }
+    },
     "pipeline": {
       "view": "Ansicht",
       "pipeline": "Pipeline",
@@ -38,7 +147,7 @@
       "sleepRisk": "Dieser Mac könnte während des Laufs einschlafen",
       "keepAwake": "Wach halten",
       "title": {
-        "empty": "Starte mit einem Modell"
+        "empty": "Was willst du trainieren?"
       },
       "cols": {
         "model": "Modell",
@@ -115,18 +224,6 @@
         "empty": "Noch kein Testergebnis. Starte einen Test, dann erscheint das Modell hier.",
         "noResult": "Ohne Testergebnis"
       },
-      "first": {
-        "intro": "Jedes Modell bekommt hier eine Zeile. Sie zeigt, wie weit es ist und was als Nächstes ansteht.",
-        "model": "Dein erstes Modell",
-        "data": "Dataset hinzufügen",
-        "dataHint": "Von der Platte oder Hugging Face",
-        "train": "Trainieren",
-        "trainHint": "Auf diesem Rechner",
-        "test": "Testen",
-        "testHint": "Sehen, wie gut es ist",
-        "host": "Hosten",
-        "hostHint": "In deinen Apps nutzen"
-      },
       "task": {
         "seq_classification": "Textklassifikation",
         "token_classification": "Entitäten (NER/POS)",
@@ -183,12 +280,6 @@
     "newTraining": "Neues Training",
     "running": {
       "title": "Läuft gerade"
-    },
-    "firstRun": {
-      "title": "Willkommen bei FrameTrain",
-      "text": "Hier landest du künftig nach dem Login: laufende Trainings, Ergebnisse der letzten Nacht und die letzten Tests auf einen Blick. Fang mit einem Modell an, lade ein Dataset dazu — dann kann das erste Training starten.",
-      "cta": "Erstes Modell hinzufügen",
-      "videoCta": "Erstes Modell trainieren – Video ansehen"
     },
     "insights": {
       "title": "Braucht Aufmerksamkeit",

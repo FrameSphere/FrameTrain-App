@@ -48,7 +48,10 @@ vi.mock('../../contexts/LanguageContext', async () => {
 });
 
 import HomePanel from '../HomePanel';
-import { takeModelFocus } from '../../ui/navigationEvents';
+import { GOALS } from '../HomeFirstRun';
+import { onNavigate, takeModelFocus } from '../../ui/navigationEvents';
+import { consumePendingCoachCommand } from '../../ai/coachToolEvents';
+import { detectPlugin } from '../../plugins/registry';
 
 const LAST_SEEN_KEY = 'ft_home_last_seen_u1';
 
@@ -161,13 +164,42 @@ describe('HomePanel', () => {
     await waitFor(() => expect(screen.getByText('xlm-roberta')).toBeTruthy());
   });
 
-  it('startet neue Nutzer mit den vier Schritten', async () => {
+  it('ohne Modell: Ziel waehlen, der Knopf oeffnet die passende Modellsuche', async () => {
     mockBackend({});
+    const views: string[] = [];
+    const off = onNavigate(v => views.push(v));
     render(<HomePanel userId="u1" />);
 
     await waitFor(() => expect(screen.getByRole('heading', { level: 1 }).textContent).toBe(de.home.pipeline.title.empty));
-    expect(screen.getByText(de.home.pipeline.first.intro)).toBeTruthy();
-    expect(screen.getByText(de.home.firstRun.cta)).toBeTruthy();
+    const goals = screen.getAllByRole('radio') as HTMLInputElement[];
+    expect(goals.map(g => g.checked)).toEqual([true, false, false, false]);
+    // Der ganze Weg steht da, und es gibt genau einen Hauptknopf
+    expect(screen.getAllByRole('heading', { level: 2 }).map(h => h.textContent)).toEqual(['Modell', 'Daten', 'Training', 'Test', 'Nutzung']);
+    expect(document.querySelectorAll('.ft-btn-primary')).toHaveLength(1);
+
+    fireEvent.click(screen.getByLabelText(de.home.first.goals.speech.label));
+    expect(screen.getByText(de.home.first.goals.speech.data)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: de.home.first.cta }));
+    expect(consumePendingCoachCommand(() => true)).toEqual({ kind: 'hfSearch', query: 'openai/whisper-tiny' });
+
+    fireEvent.click(screen.getByRole('button', { name: de.home.first.own }));
+    expect(consumePendingCoachCommand(() => true)).toEqual({ kind: 'openDialog', target: 'add-model' });
+    expect(views).toEqual(['models', 'models']);
+    off();
+  });
+
+  it('jedes Ziel fuehrt zu einem Modell, das FrameTrain trainieren kann', () => {
+    const task = Object.fromEntries(GOALS.map(g => {
+      const found = detectPlugin(g.search);
+      return [g.id, found.supported ? found.plugin.taskType : null];
+    }));
+    expect(task).toEqual({ text: 'seq_classification', image: 'hf_image_classification', objects: 'detect', speech: 'speech_recognition' });
+  });
+
+  it('nur ein Dataset, noch kein Modell: ebenfalls der Einstieg statt leerer Spalten', async () => {
+    mockBackend({ list_all_datasets: [{ id: 'd1', name: 'reviews' }] });
+    render(<HomePanel userId="u1" />);
+    expect(await screen.findByRole('button', { name: de.home.first.cta })).toBeTruthy();
   });
 
   it('zeigt ein laufendes Training mit Fortschritt', async () => {

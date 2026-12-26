@@ -483,7 +483,6 @@ button[class*="from-[var(--ft-accent)]"]:hover:not(:disabled) { opacity: 1; back
 .ft-row:hover { background: var(--ft-hover); }
 .ft-name { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--ft-ink); text-align: left; }
 .ft-name svg { color: var(--ft-faint); }
-.ft-name-plain { padding-left: 22px; }
 .ft-new { font-size: 12px; font-weight: 500; color: var(--ft-out-text); flex: none; }
 .ft-cell { display: flex; align-items: center; gap: 10px; min-width: 0; height: 28px; font-size: 13px; line-height: 20px; white-space: nowrap; }
 .ft-v { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 13px; font-weight: 500; color: var(--ft-ink); font-variant-numeric: tabular-nums; }
@@ -528,12 +527,8 @@ button[class*="from-[var(--ft-accent)]"]:hover:not(:disabled) { opacity: 1; back
 .ft-pl span:not(:first-child) { text-align: right; }
 .ft-pl span:first-child { color: var(--ft-muted); min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ft-pl.is-head span { color: var(--ft-faint); font-size: 12px; }
-.ft-intro { max-width: 620px; font-size: 14px; line-height: 22px; color: var(--ft-muted); margin: 0 0 18px; }
 .ft-strip { display: flex; align-items: center; gap: 10px; min-height: 32px; padding: 0 8px; margin: 14px 0 0; border-radius: 8px; background: var(--ft-warn-soft); color: var(--ft-warn); font-size: 13px; font-weight: 500; }
 .ft-strip .ft-go { margin-left: auto; }
-.ft-steps { display: grid; grid-template-columns: minmax(150px, 1.4fr) repeat(4, minmax(112px, 1fr)); column-gap: 2px; align-items: center; }
-.ft-step { display: flex; flex-direction: column; justify-content: center; gap: 2px; min-height: 64px; padding: 8px; border: 1px dashed var(--ft-line-strong); font-size: 12.5px; line-height: 17px; color: var(--ft-muted); }
-.ft-step b { font-size: 13px; font-weight: 600; color: var(--ft-ink); }
 /* Vergleich */
 .ft-cmp { display: grid; grid-template-columns: minmax(220px, 1.5fr) minmax(0, 2.4fr) minmax(140px, 1fr) 104px; column-gap: 16px; align-items: center; margin: 0 -8px; padding: 0 8px; }
 .ft-res { display: flex; align-items: center; gap: 12px; min-width: 0; height: 28px; }
@@ -614,6 +609,63 @@ button[class*="from-[var(--ft-accent)]"]:hover:not(:disabled) { opacity: 1; back
   .ft-cell:has(> .ft-go) .ft-st-word { display: none; }
   .ft-capsule-curve { display: none; }
 }
+
+/* ── Startseite ohne Modell (HomeFirstRun.tsx) ─────────────────────────────────
+   Der Weg ist das Bild: fuenf Felder an einer Leitung, der Knopf sitzt im ersten.
+   Akzent = hier geht es los, Orange nur fuer das Gelernte (tokens.css). */
+.ft-first { --ft-gap: 26px; --ft-pic: clamp(236px, 100vh - 460px, 400px); display: flex; flex-direction: column; gap: 26px; }
+.ft-first h1 { margin: 0; font-size: 30px; line-height: 38px; font-weight: 600; letter-spacing: -0.025em; color: var(--ft-ink); }
+.ft-first header p { margin: 6px 0 0; font-size: 14.5px; line-height: 22px; color: var(--ft-muted); }
+.ft-goals { display: flex; flex-wrap: wrap; gap: 8px; margin: 0; padding: 0; border: 0; min-width: 0; }
+.ft-goals label { position: relative; display: inline-flex; align-items: center; gap: 8px; height: 38px; padding: 0 14px 0 12px; border-radius: 10px; box-shadow: inset 0 0 0 1px var(--ft-line-strong); font-size: 13.5px; font-weight: 500; color: var(--ft-muted); cursor: pointer; transition: background-color 140ms ease, box-shadow 140ms ease, color 140ms ease; }
+.ft-goals label:hover { background: var(--ft-hover); color: var(--ft-ink); }
+.ft-goals label:has(:checked) { background: var(--ft-accent-soft); box-shadow: inset 0 0 0 1.5px var(--ft-accent); color: var(--ft-ink); }
+.ft-goals label:has(:focus-visible) { outline: 2px solid var(--ft-accent-text); outline-offset: 2px; }
+.ft-goals input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; cursor: pointer; }
+.ft-goals svg { width: 16px; height: 16px; flex: none; }
+.ft-goals label:has(:checked) svg { color: var(--ft-accent-text); }
+.ft-way { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: minmax(0, 1.4fr) repeat(4, minmax(0, 1fr)); column-gap: var(--ft-gap); }
+.ft-way li { position: relative; min-width: 0; }
+.ft-way h2 { margin: 14px 0 0; font-size: 14.5px; line-height: 20px; font-weight: 600; letter-spacing: -0.01em; color: var(--ft-ink); }
+.ft-way li > p { margin: 3px 0 0; font-size: 12.5px; line-height: 18px; color: var(--ft-muted); text-wrap: balance; }
+/* Leitung zum naechsten Feld, mit Knoten am Ziel */
+.ft-way li + li::before { content: ""; position: absolute; top: calc(var(--ft-pic) / 2 - 1px); left: calc(var(--ft-gap) * -1); width: var(--ft-gap); height: 2px; background: var(--ft-accent-line); }
+.ft-way li + li::after { content: ""; position: absolute; top: calc(var(--ft-pic) / 2 - 4px); left: -4px; width: 8px; height: 8px; border-radius: 50%; background: var(--ft-accent); }
+.ft-way-pic { height: var(--ft-pic); display: flex; flex-direction: column; border-radius: var(--ft-radius-md); background: var(--ft-panel-2); box-shadow: inset 0 0 0 1px var(--ft-line); overflow: hidden; }
+.is-next .ft-way-pic { background: var(--ft-accent-soft); box-shadow: inset 0 0 0 1.5px var(--ft-accent); padding-bottom: 14px; }
+.is-next .ft-btn { height: 38px; margin: 0 14px; font-size: 13.5px; flex: none; }
+.ft-way-in { flex: 1; min-height: 0; display: flex; flex-direction: column; justify-content: center; gap: 8px; padding: 14px; animation: ft-way-in 260ms var(--ft-ease-out) both; }
+@keyframes ft-way-in { from { opacity: 0; transform: translateX(-6px); } }
+.is-next .ft-way-in { align-items: center; gap: 10px; }
+.is-next code { max-width: 100%; font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 11.5px; line-height: 16px; color: var(--ft-muted); text-align: center; overflow-wrap: anywhere; }
+.ft-first-net { flex: 0 1 130px; min-height: 0; max-width: 100%; }
+.ft-first-net line { stroke: var(--ft-accent-text); stroke-opacity: 0.32; stroke-width: 1; }
+.ft-first-net circle { fill: var(--ft-accent-text); }
+/* Beispiele: Eingabe oben, richtige Antwort darunter */
+.ft-ex { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 2px; padding: 6px 10px; border-radius: 9px; background: var(--ft-panel); box-shadow: inset 0 0 0 1px var(--ft-line); }
+.ft-ex-text { font-size: 12px; line-height: 16px; color: var(--ft-muted); }
+.ft-ex-out { display: inline-flex; align-items: center; gap: 5px; font-size: 12px; line-height: 16px; font-weight: 600; color: var(--ft-ink); }
+.ft-ex-pic { display: inline-flex; align-self: flex-start; padding: 2px; color: var(--ft-muted); }
+.ft-ex-pic svg { width: 24px; height: 24px; }
+.ft-ex-pic.is-boxed { border-radius: 3px; box-shadow: 0 0 0 1.5px var(--ft-accent-text); }
+.ft-ex-wave { display: flex; align-items: center; gap: 3px; height: 22px; }
+.ft-ex-wave i { width: 3px; border-radius: 2px; background: var(--ft-faint); }
+.ft-ex.is-checked { padding: 14px 12px; gap: 10px; }
+.ft-ex.is-checked .ft-ex-text { font-size: 13px; line-height: 18px; }
+.ft-ex.is-checked .ft-ex-pic svg { width: 40px; height: 40px; }
+.ft-ex.is-checked .ft-ex-out { font-size: 13px; color: var(--ft-out-text); }
+.ft-ex.is-checked .ft-ex-out svg { width: 15px; height: 15px; }
+.ft-first-curve { flex: 0 1 170px; min-height: 0; display: flex; flex-direction: column; gap: 6px; font-size: 11.5px; line-height: 14px; color: var(--ft-faint); }
+.ft-first-curve svg { flex: 1; min-height: 0; width: 100%; border-left: 1px solid var(--ft-line-strong); border-bottom: 1px solid var(--ft-line-strong); }
+.ft-first-curve path { fill: none; stroke: var(--ft-out); stroke-width: 2.2; stroke-linecap: round; vector-effect: non-scaling-stroke; }
+.ft-first-curve span:last-child { text-align: right; }
+.ft-first-uses { display: flex; flex-direction: column; gap: 8px; }
+.ft-first-uses span { display: flex; align-items: center; gap: 8px; padding: 10px; border-radius: 9px; background: var(--ft-panel); box-shadow: inset 0 0 0 1px var(--ft-line); font-size: 12.5px; line-height: 16px; font-weight: 500; color: var(--ft-ink); min-width: 0; }
+.ft-first-uses svg { width: 15px; height: 15px; flex: none; color: var(--ft-muted); }
+.ft-first-more { display: flex; flex-wrap: wrap; gap: 6px 22px; }
+.ft-first-more button { display: inline-flex; align-items: center; gap: 7px; height: 28px; font-size: 13px; color: var(--ft-muted); text-decoration: underline; text-decoration-color: var(--ft-line-strong); text-underline-offset: 4px; }
+.ft-first-more button:hover { color: var(--ft-ink); }
+@media (prefers-reduced-motion: reduce) { .ft-way-in { animation: none; } .ft-goals label { transition: none; } }
 
 /* ── Applications: Flaeche ─────────────────────────────────────────────── */
 .ft-app-flow { background: transparent; }

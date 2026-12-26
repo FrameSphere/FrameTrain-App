@@ -388,22 +388,3 @@ export function PipelineList({ rows, f, lastSeen, limit }: {
     </div>
   );
 }
-
-export function FirstRunSteps() {
-  const { t } = useLanguage();
-  const steps = ['data', 'train', 'test', 'host'] as const;
-  return (
-    <>
-      <p className="ft-intro">{t('home.pipeline.first.intro')}</p>
-      <div className="ft-steps">
-        <span className="ft-name ft-name-plain">{t('home.pipeline.first.model')}</span>
-        {steps.map(step => (
-          <div key={step} className="ft-step">
-            <b>{t(`home.pipeline.first.${step}`)}</b>
-            <span>{t(`home.pipeline.first.${step}Hint`)}</span>
-          </div>
-        ))}
-      </div>
-    </>
-  );
-}

@@ -8,18 +8,17 @@
 
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { open as openUrl } from '@tauri-apps/plugin-shell';
-import { Layers, Loader2, Play, PlayCircle, RefreshCw } from 'lucide-react';
+import { Loader2, Play, RefreshCw } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
 import { usePageContext } from '../contexts/PageContext';
 import { useTrainingContext } from '../contexts/TrainingContext';
 import { navigateTo, setModelTargets } from '../ui/navigationEvents';
 import { useContextMenuActions } from '../ui/contextMenuRegistry';
 import { dateLocale } from '../utils/dateLocale';
-import { VIDEOS, youtubeWatchUrl } from '../utils/videos';
 import { detectPluginForModel, timeSeriesFamily } from '../plugins/registry';
 import HomeBriefing from './HomeBriefing';
-import { FirstRunSteps, PipelineHead, PipelineList } from './HomeStellwerk';
+import HomeFirstRun, { GOALS } from './HomeFirstRun';
+import { PipelineHead, PipelineList } from './HomeStellwerk';
 import { BenchmarkView } from './BenchmarkView';
 import { buildBenchmarks } from './homeBenchmarks';
 import { buildInsights, buildBriefingFacts, factsHash, type InsightInput } from './homeInsights';
@@ -205,12 +204,12 @@ export default function HomePanel({ userId }: HomePanelProps) {
   const runningName = trainings.find(j => j.status === 'running')?.model_name
     ?? (isRunning ? trainingState.modelName || null : null);
   const rows = isRunning && runningName ? allRows.filter(r => r.name !== runningName) : allRows;
-  const isFirstRun = models.length === 0 && datasets.length === 0 && trainings.length === 0 && tests.length === 0;
-  const hasData = !isFirstRun;
+  // Ohne Zeile gaebe es nur leere Spaltenkoepfe, auch wenn schon ein Dataset da ist.
+  const isFirstRun = allRows.length === 0 && !isRunning;
 
   // Ruhiger Seitentitel wie in der Seitenleiste. Was zu tun ist, sagen die Gruppen;
   // ein laufendes Training zeigt die Statuskapsel daneben.
-  const title = hasData ? t('sidebar.home') : t('home.pipeline.title.empty');
+  const title = isFirstRun ? t('home.pipeline.title.empty') : t('sidebar.home');
 
   // Aufgabe je Modell: dieselbe Erkennung wie im Training, nicht der Modellname.
   // Gruppiert wird nach Aufgabe, nicht nach Plugin: BERT und XLM-RoBERTa sind beide
@@ -274,6 +273,7 @@ export default function HomePanel({ userId }: HomePanelProps) {
     language, t, ago: format.ago, number: format.number, title, view, rows,
     running: job ? { model: runningName ?? '', percent: Math.round(job.progress_percentage) } : null,
     sleepRisk, compare, groupLabel,
+    firstRun: isFirstRun ? GOALS.map(g => t(`home.first.goals.${g.id}.label`)) : null,
   });
   useEffect(() => {
     setCurrentPageContent(coachContext, 'home');
@@ -309,6 +309,8 @@ export default function HomePanel({ userId }: HomePanelProps) {
     else navigateTo('training');
   };
 
+  if (isFirstRun) return <div className="ft-sw"><HomeFirstRun /></div>;
+
   const liveLoss = trainingState.lossPoints.map(p => p.train_loss).filter(v => Number.isFinite(v));
 
   return (
@@ -332,44 +334,27 @@ export default function HomePanel({ userId }: HomePanelProps) {
           </button>
         )}
         <span className="ft-sw-top-gap" aria-hidden="true" />
-        {hasData ? (
-          <>
-            <div className="ft-seg" role="group" aria-label={t('home.pipeline.view')}>
-              <button className={`ft-seg-item ${view === 'pipeline' ? 'is-active' : ''}`} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{t('home.pipeline.pipeline')}</button>
-              <button className={`ft-seg-item ${view === 'compare' ? 'is-active' : ''}`} aria-pressed={view === 'compare'} onClick={() => setView('compare')}>{t('home.pipeline.compare.title')}</button>
-            </div>
-            <button onClick={() => void load()} title={t('common.refresh')} aria-label={t('common.refresh')} className="ft-icon-btn">
-              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-            </button>
-            <button onClick={() => setShowBriefing(v => !v)} aria-expanded={showBriefing} className="ft-btn ft-btn-ghost">{t('home.pipeline.briefing')}</button>
-            <button onClick={() => navigateTo('training')} className="ft-btn ft-btn-primary">
-              <Play className="w-3.5 h-3.5" />
-              {t('home.newTraining')}
-            </button>
-          </>
-        ) : (
-          <>
-            <button onClick={() => { void openUrl(youtubeWatchUrl(VIDEOS.train)).catch(() => {}); }} className="ft-btn ft-btn-ghost">
-              <PlayCircle className="w-4 h-4" />
-              {t('home.firstRun.videoCta')}
-            </button>
-            <button onClick={() => navigateTo('models')} className="ft-btn ft-btn-primary">
-              <Layers className="w-4 h-4" />
-              {t('home.firstRun.cta')}
-            </button>
-          </>
-        )}
+        <div className="ft-seg" role="group" aria-label={t('home.pipeline.view')}>
+          <button className={`ft-seg-item ${view === 'pipeline' ? 'is-active' : ''}`} aria-pressed={view === 'pipeline'} onClick={() => setView('pipeline')}>{t('home.pipeline.pipeline')}</button>
+          <button className={`ft-seg-item ${view === 'compare' ? 'is-active' : ''}`} aria-pressed={view === 'compare'} onClick={() => setView('compare')}>{t('home.pipeline.compare.title')}</button>
+        </div>
+        <button onClick={() => void load()} title={t('common.refresh')} aria-label={t('common.refresh')} className="ft-icon-btn">
+          <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+        </button>
+        <button onClick={() => setShowBriefing(v => !v)} aria-expanded={showBriefing} className="ft-btn ft-btn-ghost">{t('home.pipeline.briefing')}</button>
+        <button onClick={() => navigateTo('training')} className="ft-btn ft-btn-primary">
+          <Play className="w-3.5 h-3.5" />
+          {t('home.newTraining')}
+        </button>
       </header>
 
-      {showBriefing && hasData && (
+      {showBriefing && (
         <div className="mb-4">
           <HomeBriefing facts={briefingFacts} factsKey={factsHash(briefingFacts)} userId={userId} />
         </div>
       )}
 
-      {!hasData && <FirstRunSteps />}
-
-      {hasData && view === 'pipeline' && (
+      {view === 'pipeline' && (
         <div className="ft-sw-list">
           <PipelineHead />
           {job && sleepRisk && (
@@ -388,7 +373,7 @@ export default function HomePanel({ userId }: HomePanelProps) {
         </div>
       )}
 
-      {hasData && view === 'compare' && (
+      {view === 'compare' && (
         <div className="ft-sw-list">
           <BenchmarkView tasks={benchmarks.tasks} withoutResult={benchmarks.withoutResult} taskLabel={groupLabel} f={format} />
         </div>

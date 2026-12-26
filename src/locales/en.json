@@ -25,6 +25,115 @@
     "home": "Home"
   },
   "home": {
+    "first": {
+      "intro": "Pick a goal. Below is the way there. Training runs on this machine.",
+      "way": "The way to your own model",
+      "cta": "Choose a model",
+      "own": "I already have a model",
+      "video": "Video: train your first model",
+      "names": {
+        "data": "Data",
+        "training": "Training",
+        "test": "Test",
+        "use": "Use"
+      },
+      "steps": {
+        "model": "You start from a ready-made model",
+        "training": "The model learns from your examples",
+        "use": "In your programs and workflows"
+      },
+      "curve": {
+        "error": "Error",
+        "time": "Time"
+      },
+      "uses": {
+        "chat": "Quick chat",
+        "api": "API",
+        "apps": "Applications"
+      },
+      "goals": {
+        "text": {
+          "label": "Classify texts",
+          "data": "Your texts with the right answer",
+          "test": "See how it classifies new texts",
+          "samples": {
+            "0": {
+              "in": "Arrived far too late",
+              "out": "Complaint"
+            },
+            "1": {
+              "in": "All great, thank you",
+              "out": "Praise"
+            },
+            "2": {
+              "in": "Do you have it in blue?",
+              "out": "Question"
+            },
+            "3": {
+              "in": "Broken again",
+              "out": "Complaint"
+            }
+          }
+        },
+        "image": {
+          "label": "Classify images",
+          "data": "Your images with the right answer",
+          "test": "See how it classifies new images",
+          "samples": {
+            "0": {
+              "out": "Cat"
+            },
+            "1": {
+              "out": "Dog"
+            },
+            "2": {
+              "out": "Bird"
+            },
+            "3": {
+              "out": "Fish"
+            }
+          }
+        },
+        "objects": {
+          "label": "Find objects",
+          "data": "Your images with marked objects",
+          "test": "See what it finds in new images",
+          "samples": {
+            "0": {
+              "out": "Car"
+            },
+            "1": {
+              "out": "Bicycle"
+            },
+            "2": {
+              "out": "Bus"
+            },
+            "3": {
+              "out": "Car"
+            }
+          }
+        },
+        "speech": {
+          "label": "Recognise speech",
+          "data": "Your recordings with the spoken text",
+          "test": "See what it hears in new recordings",
+          "samples": {
+            "0": {
+              "out": "Good morning"
+            },
+            "1": {
+              "out": "Lights on"
+            },
+            "2": {
+              "out": "See you soon"
+            },
+            "3": {
+              "out": "Lights off"
+            }
+          }
+        }
+      }
+    },
     "pipeline": {
       "view": "View",
       "pipeline": "Pipeline",
@@ -38,7 +147,7 @@
       "sleepRisk": "This computer may go to sleep during the run",
       "keepAwake": "Keep awake",
       "title": {
-        "empty": "Start with a model"
+        "empty": "What do you want to train?"
       },
       "cols": {
         "model": "Model",
@@ -115,18 +224,6 @@
         "empty": "No test result yet. Run a test and the model appears here.",
         "noResult": "Without a test result"
       },
-      "first": {
-        "intro": "Each model gets one line here. It shows how far the model has come and what to do next.",
-        "model": "Your first model",
-        "data": "Add a dataset",
-        "dataHint": "From disk or Hugging Face",
-        "train": "Train",
-        "trainHint": "On this machine",
-        "test": "Test",
-        "testHint": "See how good it is",
-        "host": "Host",
-        "hostHint": "Use it in your apps"
-      },
       "task": {
         "seq_classification": "Text classification",
         "token_classification": "Entities (NER/POS)",
@@ -183,12 +280,6 @@
     "newTraining": "New training",
     "running": {
       "title": "Currently running"
-    },
-    "firstRun": {
-      "title": "Welcome to FrameTrain",
-      "text": "This is where you'll land after signing in: running trainings, last night's results and recent tests at a glance. Start with a model, add a dataset — then the first training can begin.",
-      "cta": "Add your first model",
-      "videoCta": "Train your first model – watch the video"
     },
     "insights": {
       "title": "Needs attention",

@@ -22,11 +22,13 @@ export interface HomeCoachInput {
   sleepRisk: boolean;
   compare: { groups: CompareGroup[]; withoutResult: ModelRow[] };
   groupLabel: (key: string) => string;
+  /** Noch kein Modell: die Ziele, die die Seite zur Wahl stellt */
+  firstRun?: string[] | null;
 }
 
 const WORDS = {
-  de: { page: 'Start', heading: 'Überschrift', view: 'Ansicht', running: 'Läuft gerade', groups: 'Gruppen von oben nach unten', collapsed: 'zugeklappt', button: 'Knopf', in: 'in Spalte', hint: 'Hinweis', runs: 'Läufe', lastDone: 'letzter fertiger Lauf', compare: 'Vergleich (Ansicht "Compare")', best: 'Bestes', sleep: 'Leiste unter dem laufenden Training' },
-  en: { page: 'Home', heading: 'Heading', view: 'View', running: 'Running now', groups: 'Groups from top to bottom', collapsed: 'collapsed', button: 'Button', in: 'in column', hint: 'Hint', runs: 'runs', lastDone: 'last finished run', compare: 'Comparison ("Compare" view)', best: 'Best', sleep: 'Bar below the running training' },
+  de: { page: 'Start', goals: 'Noch kein Modell. Ziele zur Wahl', heading: 'Überschrift', view: 'Ansicht', running: 'Läuft gerade', groups: 'Gruppen von oben nach unten', collapsed: 'zugeklappt', button: 'Knopf', in: 'in Spalte', hint: 'Hinweis', runs: 'Läufe', lastDone: 'letzter fertiger Lauf', compare: 'Vergleich (Ansicht "Compare")', best: 'Bestes', sleep: 'Leiste unter dem laufenden Training' },
+  en: { page: 'Home', goals: 'No model yet. Goals to pick from', heading: 'Heading', view: 'View', running: 'Running now', groups: 'Groups from top to bottom', collapsed: 'collapsed', button: 'Button', in: 'in column', hint: 'Hint', runs: 'runs', lastDone: 'last finished run', compare: 'Comparison ("Compare" view)', best: 'Best', sleep: 'Bar below the running training' },
 } as const;
 
 const NEXT_COLUMN: Record<NextKind, string> = {
@@ -78,6 +80,14 @@ function describeRow(row: ModelRow, input: HomeCoachInput): string {
 export function buildHomeCoachContext(input: HomeCoachInput): string {
   const { t, language } = input;
   const w = WORDS[language];
+  if (input.firstRun) {
+    return [
+      `=== FrameTrain ${w.page} ===`,
+      `${w.heading}: "${input.title}"`,
+      `${w.goals}: ${input.firstRun.join(', ')}`,
+      `${w.button}: "${t('home.first.cta')}", "${t('home.first.own')}", "${t('home.first.video')}"`,
+    ].join('\n');
+  }
   const lines: string[] = [
     `=== FrameTrain ${w.page} ===`,
     `${w.heading}: "${input.title}"`,
