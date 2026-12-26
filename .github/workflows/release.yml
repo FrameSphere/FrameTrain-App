@@ -55,7 +55,7 @@ jobs:
             ### 🎉 Features
             - AI-powered local machine learning training
             - Multi-platform support (Windows, macOS, Linux)
-            - Secure API-key authentication
+            - Sign in through your browser, no key or password needed
             - Real-time training visualization
             - Dataset management
 
@@ -68,7 +68,7 @@ jobs:
             ### 🔐 Installation
             1. Download the installer for your platform
             2. Install the application
-            3. Log in with your API key from [frame-train.com](https://frame-train.com/dashboard)
+            3. Click "Sign in with browser" and confirm the code on [frame-train.com](https://frame-train.com)
 
             ### ⚠️ System Requirements
             - **Windows**: Windows 10/11 (64-bit)
