@@ -1211,7 +1211,7 @@ interface DevTrainPanelProps {
   onNavigateToAnalysis: (vid: string) => void;
   /** Nach einer neu angelegten Version — die Versionsliste neu laden. */
   onVersionCreated?: (versionId: string) => void;
-  userData?: { userId: string; email: string; apiKey: string; password: string };
+  userData?: { userId: string; email: string; apiKey: string };
 }
 
 export default function DevTrainPanel({ modelInfo, selectedVersionPath, selectedVersionId, datasets: allDatasets, selectedDatasetId, onNavigateToAnalysis, onVersionCreated, userData }: DevTrainPanelProps) {

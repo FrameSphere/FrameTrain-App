@@ -41,7 +41,7 @@ type ReadyState =
 
 // ── Hauptkomponente ────────────────────────────────────────────────────────
 
-export default function TestPanel({ userData }: { userData?: { userId: string; email: string; apiKey: string; password: string } }) {
+export default function TestPanel({ userData }: { userData?: { userId: string; email: string; apiKey: string } }) {
   const { setCurrentPageContent } = usePageContext();
   const { t } = useLanguage();
   const [loadingData, setLoadingData] = useState(true);

@@ -213,7 +213,44 @@ pub fn login_load() -> Result<Option<String>, String> {
 }
 
 pub fn login_clear() -> Result<(), String> {
+    let _guard = login_lock();
     raw_delete(LOGIN_ACCOUNT)
+}
+
+/// Im selben Eintrag liegt auch das Farbschema. Lesen und Zurueckschreiben
+/// laufen deshalb nacheinander — sonst holte ein Themenwechsel waehrend der
+/// Umstellung den alten Schluessel samt Passwort zurueck.
+static LOGIN_LOCK: Mutex<()> = Mutex::new(());
+
+fn login_lock() -> std::sync::MutexGuard<'static, ()> {
+    LOGIN_LOCK.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Setzt Felder in der gespeicherten Konfiguration, alles andere bleibt.
+fn merge_config(existing: Option<&str>, fields: &[(&str, &str)]) -> String {
+    let mut map = existing
+        .and_then(|raw| serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(raw).ok())
+        .unwrap_or_default();
+    for (k, v) in fields {
+        map.insert(k.to_string(), serde_json::Value::String(v.to_string()));
+    }
+    serde_json::Value::Object(map).to_string()
+}
+
+/// Anmeldung ablegen. Bei einem Geraeteschluessel ist das Passwort leer.
+/// Schlaegt das Schreiben fehl, steht im Schluesselbund weiter der alte Zugang.
+pub fn login_store(api_key: &str, password: &str) -> Result<(), String> {
+    let _guard = login_lock();
+    let existing = login_load().ok().flatten();
+    login_save(&merge_config(existing.as_deref(), &[("api_key", api_key), ("password", password)]))
+}
+
+/// Farbschema ablegen. Ist der Eintrag gerade nicht lesbar, wird nichts
+/// geschrieben: sonst waere die Anmeldung darin ueberschrieben.
+pub fn login_store_theme(theme: &str) -> Result<(), String> {
+    let _guard = login_lock();
+    let existing = login_load()?;
+    login_save(&merge_config(existing.as_deref(), &[("theme", theme)]))
 }
 
 #[cfg(test)]
@@ -239,6 +276,18 @@ mod tests {
         assert!(account_for("", "hf_token").is_err());
         // Nutzer-ID kann den Namen nicht verbiegen
         assert_eq!(account_for("a_b/../c", "hf_token").unwrap(), "ft_hf_token_a_bc");
+    }
+
+    #[test]
+    fn umstellung_ersetzt_schluessel_und_passwort_und_behaelt_den_rest() {
+        let alt = r#"{"api_key":"ft_alt","password":"geheim","theme":"light-gray"}"#;
+        let v: serde_json::Value = serde_json::from_str(&merge_config(Some(alt), &[("api_key", "ft_neu"), ("password", "")])).unwrap();
+        assert_eq!(v, serde_json::json!({ "api_key": "ft_neu", "password": "", "theme": "light-gray" }));
+        let v: serde_json::Value = serde_json::from_str(&merge_config(Some(alt), &[("theme", "dark")])).unwrap();
+        assert_eq!(v["api_key"], "ft_alt");
+        assert_eq!(v["password"], "geheim");
+        assert_eq!(merge_config(None, &[("theme", "dark")]), r#"{"theme":"dark"}"#);
+        assert_eq!(merge_config(Some("kaputt"), &[("theme", "dark")]), r#"{"theme":"dark"}"#);
     }
 
     #[test]

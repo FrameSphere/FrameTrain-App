@@ -1445,7 +1445,7 @@ interface DevTestPanelProps {
   datasets: DatasetInfo[];
   /** Im Dropdown gewähltes Dataset — bestimmt, was als DATASET_PATH ankommt. */
   selectedDatasetId?: string | null;
-  userData?: { userId: string; email: string; apiKey: string; password: string };
+  userData?: { userId: string; email: string; apiKey: string };
 }
 
 export default function DevTestPanel({ modelInfo, selectedVersionPath, datasets: allDatasets, selectedDatasetId, userData }: DevTestPanelProps) {

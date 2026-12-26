@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import Dashboard from './components/Dashboard';
-import Login from './components/Login';
+import Login, { type LoginHint } from './components/Login';
+import AccessIssue from './components/AccessIssue';
 import GlobalTrainingProgress from './components/GlobalTrainingProgress';
 import LoadingScreen from './components/LoadingScreen';
 import FirstLaunchSetup from './components/FirstLaunchSetup';
@@ -21,13 +22,8 @@ import { setMcpUser, startMcpBridge } from './mcp/bridge';
 import { setCurrentUser } from './utils/currentUser';
 import { runAutoShare } from './team/teamApi';
 import { isTeamInfo, parseSeatLoginError, seatEnded, TEAM_HEARTBEAT_MS, type SeatEndReason, type TeamInfo, type TeamStatus } from './team/team';
+import { accessIsGone, issueKind, parseLoginFailure, type AccessIssueKind } from './auth/loginErrors';
 import './App.css';
-
-interface ApiKeyValidation {
-  user_id: string;
-  email: string;
-  is_valid: boolean;
-}
 
 interface LoginSession {
   user_id: string;
@@ -41,7 +37,29 @@ interface LoginSession {
   /** Business: Team und Rolle; null = Einzelkonto */
   team?: unknown;
   member_name?: string | null;
+  /** Schluessel, mit dem die App weiterarbeitet (nach der Umstellung ein neuer) */
+  api_key: string;
+  /** true = Geraeteschluessel ohne Passwort */
+  device_key: boolean;
 }
+
+interface Credentials {
+  apiKey: string;
+  password: string;
+}
+
+/** Gespeicherte Anmeldung, die sich gerade nicht nutzen laesst. */
+interface Issue {
+  kind: AccessIssueKind;
+  /** null = beim naechsten Versuch neu aus dem Schluesselbund lesen */
+  creds: Credentials | null;
+  note?: AccessIssueKind | null;
+  retryAfter?: number | null;
+  teamHint?: boolean;
+}
+
+/** Text aus main.rs (NO_CONFIG): es wurde noch nie etwas gespeichert. */
+const NO_CONFIG = 'Keine Konfiguration gefunden';
 
 /** Einwilligungen aus dem Konto uebernehmen; Rueckgabe: ob und warum der AGB-Dialog kommt. */
 async function applyAccountConsents(apiKey: string, session: LoginSession): Promise<null | 'missing' | 'updated'> {
@@ -52,7 +70,8 @@ async function applyAccountConsents(apiKey: string, session: LoginSession): Prom
 
 interface UserData {
   apiKey: string;
-  password: string;
+  /** Browser-Login: Geraeteschluessel, wird nirgends angezeigt */
+  deviceKey: boolean;
   userId: string;
   email: string;
   /** Business: Team und eigene Rolle; null = Einzelkonto */
@@ -62,10 +81,10 @@ interface UserData {
 }
 
 /** Login-Antwort in die Nutzerdaten der App uebernehmen. */
-function toUserData(apiKey: string, password: string, session: LoginSession): UserData {
+function toUserData(session: LoginSession): UserData {
   return {
-    apiKey,
-    password,
+    apiKey: session.api_key,
+    deviceKey: session.device_key,
     userId: session.user_id,
     email: session.email,
     team: isTeamInfo(session.team) ? session.team : null,
@@ -163,6 +182,8 @@ function App() {
   const [resumeLogin, setResumeLogin] = useState<{ apiKey: string; password: string; error: string } | null>(null);
   // Business: warum die App abgemeldet hat (Platz gesperrt, anderes Geraet ...)
   const [logoutNotice, setLogoutNotice] = useState<SeatEndReason | null>(null);
+  const [loginHint, setLoginHint] = useState<LoginHint | null>(null);
+  const [issue, setIssue] = useState<Issue | null>(null);
   const [isFirstLaunch, setIsFirstLaunch] = useState<boolean | null>(null);
   const [showFirstLaunch, setShowFirstLaunch] = useState(false);
 
@@ -236,7 +257,12 @@ function App() {
     try { await invoke('hosting_hide_main'); } catch { /* ignore */ }
   };
 
+  // Nur einmal: StrictMode ruft Effekte im Debug-Build doppelt auf, und zwei
+  // gleichzeitige Umstellungen wuerden sich gegenseitig den Schluessel ersetzen.
+  const booted = useRef(false);
   useEffect(() => {
+    if (booted.current) return;
+    booted.current = true;
     checkFirstLaunch();
   }, []);
 
@@ -261,83 +287,87 @@ function App() {
     }
   };
 
+  const enter = async (session: LoginSession) => {
+    const terms = await applyAccountConsents(session.api_key, session).catch(() => null);
+    setCurrentUser(session.user_id);
+    setUserData(toUserData(session));
+    setNeedsTerms(terms);
+    setResumeLogin(null);
+    setLogoutNotice(null);
+    setLoginHint(null);
+    setIssue(null);
+    setIsAuthenticated(true);
+  };
+
+  /**
+   * Mit gespeicherten Daten anmelden (App-Start, "Erneut versuchen", nach dem
+   * Browser-Login). Geloescht wird nur, wenn der Server den Zugang ausdruecklich
+   * fuer ungueltig erklaert — nicht bei fehlendem Netz oder beendetem Abo.
+   */
+  const signInStored = async (creds: Credentials) => {
+    let session: LoginSession;
+    try {
+      session = await invoke<LoginSession>('login_user', { ...creds, stored: true });
+    } catch (error) {
+      const seat = parseSeatLoginError(error);
+      const failure = parseLoginFailure(error);
+      const kind = issueKind(failure);
+      if (kind) {
+        setIssue(prev => {
+          const next = { creds, retryAfter: failure.retryAfter, teamHint: creds.password !== '' };
+          // Auf dem Abo-Bildschirm bleiben und nur das Ergebnis der Pruefung nennen
+          return prev?.kind === 'access_expired'
+            ? { ...prev, ...next, note: kind }
+            : { ...next, kind };
+        });
+        return;
+      }
+      setIssue(null);
+      if (seat && seat.code !== 'seat_locked') {
+        // Business-Platz auf einem anderen Geraet / Passwort fehlt: nicht
+        // vergessen, sondern in der Anmeldemaske nachfragen.
+        setResumeLogin({ ...creds, error: String(error) });
+      } else if (seat) {
+        setLogoutNotice('locked');
+      } else if (accessIsGone(failure)) {
+        await invoke('clear_config').catch(() => {});
+        setLoginHint({ kind: 'disconnected' });
+      } else if (failure.code === 'wrong_password' || failure.code === 'password_required') {
+        setLoginHint({ kind: 'password' });
+      } else {
+        setLoginHint({ kind: 'other', message: failure.message });
+      }
+      return;
+    }
+    await enter(session);
+  };
+
   const checkAuth = async () => {
     try {
-      // Versuche gespeicherte Credentials zu laden
-      const savedConfig = await invoke<string>('load_config');
-      const config = JSON.parse(savedConfig);
-      
-      if (config.api_key && config.password) {
-        // Login user and establish session
-        let session: LoginSession;
-        try {
-          session = await invoke<LoginSession>('login_user', {
-            apiKey: config.api_key,
-            password: config.password,
-          });
-        } catch (error) {
-          // Business-Platz auf einem anderen Geraet / Passwort fehlt: nicht
-          // vergessen, sondern in der Anmeldemaske nachfragen.
-          const seat = parseSeatLoginError(error);
-          if (seat && seat.code !== 'seat_locked') {
-            setResumeLogin({ apiKey: config.api_key, password: config.password, error: String(error) });
-            return;
-          }
-          throw error;
-        }
-        
-        setCurrentUser(session.user_id);
-        setUserData(toUserData(config.api_key, config.password, session));
-        setNeedsTerms(await applyAccountConsents(config.api_key, session));
-        setIsAuthenticated(true);
-        
-        console.log('✅ Auto-login successful:', session.email);
-      }
-    } catch (error) {
-      console.log('Keine gültige Authentifizierung gefunden:', error);
-      // Config löschen falls vorhanden aber ungültig
+      let raw: string;
       try {
-        await invoke('clear_config');
-      } catch (e) {
-        // Ignore
+        raw = await invoke<string>('load_config');
+      } catch (error) {
+        // Noch nie angemeldet: Anmeldemaske. Alles andere (Schluesselbund
+        // gesperrt, Zugriff abgelehnt) ist kein Grund, die Anmeldung aufzugeben.
+        setIssue(String(error) === NO_CONFIG ? null : { kind: 'storage', creds: null });
+        return;
       }
+      let config: { api_key?: string; password?: string } = {};
+      try { config = JSON.parse(raw) ?? {}; } catch { /* unlesbar: neu anmelden */ }
+      if (!config.api_key) {
+        setIssue(null);
+        return;
+      }
+      await signInStored({ apiKey: config.api_key, password: config.password ?? '' });
     } finally {
       setLoading(false);
     }
   };
 
+  /** Mit Zugangsschluessel; Fehler zeigt die Anmeldemaske. */
   const handleLogin = async (apiKey: string, password: string, takeover = false) => {
-    try {
-      // Login user and set current user in database
-      const session = await invoke<LoginSession>('login_user', {
-        apiKey,
-        password,
-        takeover,
-      });
-
-      // Speichere Credentials
-      const config = {
-        api_key: apiKey,
-        password: password
-      };
-      
-      await invoke('save_config', { 
-        apiKey: apiKey,  // Benötigt für backward compatibility
-        config: JSON.stringify(config)
-      });
-
-      setCurrentUser(session.user_id);
-      setUserData(toUserData(apiKey, password, session));
-      setResumeLogin(null);
-      setLogoutNotice(null);
-      setNeedsTerms(await applyAccountConsents(apiKey, session));
-      setIsAuthenticated(true);
-      
-      console.log('✅ User logged in and session established:', session.email);
-    } catch (error) {
-      console.error('Login error:', error);
-      throw error;
-    }
+    await enter(await invoke<LoginSession>('login_user', { apiKey, password, takeover }));
   };
 
   // Business: Lebenszeichen des Platzes. Gesperrt, auf einem anderen Geraet
@@ -357,42 +387,51 @@ function App() {
       const reason = seatEnded(status);
       if (reason && !stopped) {
         stopped = true;
-        await handleLogout();
-        setLogoutNotice(reason);
+        // Nicht bewusst abgemeldet: dem Server keinen Schluessel abmelden
+        if (reason === 'no_access') {
+          setIssue({ kind: 'access_expired', creds: null, teamHint: !teamRef.current?.isOwner });
+          await endSession({ revoke: false, forget: false });
+        } else {
+          setLogoutNotice(reason);
+          await endSession({ revoke: false, forget: true });
+        }
       }
     };
     const id = window.setInterval(() => { void beat(); }, TEAM_HEARTBEAT_MS);
     return () => { stopped = true; window.clearInterval(id); };
-    // handleLogout ist pro Render neu, haengt aber nur an userData
+    // endSession ist pro Render neu, haengt aber nur an userData
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, teamId, heartbeatKey]);
 
-  const handleLogout = async () => {
+  /**
+   * Sitzung beenden. `revoke`: Geraeteschluessel auch beim Server abmelden (nur
+   * bewusstes Abmelden). `forget`: gespeicherte Anmeldung loeschen.
+   */
+  const endSession = async ({ revoke, forget }: { revoke: boolean; forget: boolean }) => {
     try {
-      // Clear user session in database
-      await invoke('logout_user');
-      
-      // Lösche gespeicherte Config
-      await invoke('clear_config');
-
-      // FIX: localStorage beim Logout leeren (nur Auth-bezogene Daten, nicht User-Daten wie Sessions)
+      await invoke('logout_user', { revokeKey: revoke ? userData?.apiKey ?? null : null });
+    } catch (error) {
+      console.error('Logout error:', error);
+    }
+    if (forget) {
+      try {
+        await invoke('clear_config');
+      } catch (error) {
+        console.error('Logout error:', error);
+      }
+      // Nur Auth-bezogene Daten; synapse_sessions_* sind Nutzerdaten und bleiben
       if (userData) {
         localStorage.removeItem(`ft_ai_settings_${userData.userId}`);
         localStorage.removeItem(`ft_lab_sessions_${userData.userId}`);
-        // NOTE: synapse_sessions_${userId} NICHT löschen - Sessions sind User-Daten und müssen persistent sein
       }
-      // Legacy-Keys ohne userId ebenfalls entfernen
       localStorage.removeItem('ft_ai_settings');
-      
-      console.log('✅ User logged out');
-    } catch (error) {
-      console.error('Logout error:', error);
-    } finally {
-      setIsAuthenticated(false);
-      setCurrentUser(null);
-      setUserData(null);
     }
+    setIsAuthenticated(false);
+    setCurrentUser(null);
+    setUserData(null);
   };
+
+  const handleLogout = () => endSession({ revoke: true, forget: true });
 
   const handleFirstLaunchComplete = () => {
     console.log('[App] First launch complete, checking auth...');
@@ -454,11 +493,22 @@ function App() {
                     />
                   )}
                 </>
+              ) : issue ? (
+                <AccessIssue
+                  kind={issue.kind}
+                  note={issue.note}
+                  retryAfter={issue.retryAfter}
+                  teamHint={issue.teamHint}
+                  onRetry={() => (issue.creds ? signInStored(issue.creds) : checkAuth())}
+                  onOtherLogin={() => setIssue(null)}
+                />
               ) : (
                 <Login
                   onLogin={handleLogin}
+                  onBrowserApproved={apiKey => signInStored({ apiKey, password: '' })}
                   resume={resumeLogin}
                   notice={logoutNotice}
+                  hint={loginHint}
                 />
               )}
             </div>

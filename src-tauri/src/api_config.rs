@@ -47,6 +47,19 @@ pub mod endpoints {
         format!("{}/desktop/validate-credentials", get_api_base_url())
     }
 
+    /// Browser-Login: Code holen, auf die Bestaetigung warten, Geraet abmelden
+    pub fn login_start() -> String {
+        format!("{}/desktop/login/start", get_api_base_url())
+    }
+
+    pub fn login_poll() -> String {
+        format!("{}/desktop/login/poll", get_api_base_url())
+    }
+
+    pub fn login_logout() -> String {
+        format!("{}/desktop/login/logout", get_api_base_url())
+    }
+
     /// Schalter "Fehler automatisch melden" in die DB schreiben
     pub fn diagnostics_consent() -> String {
         format!("{}/desktop/diagnostics-consent", get_api_base_url())

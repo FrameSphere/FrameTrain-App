@@ -6,6 +6,9 @@ mod command_ext;
 mod database;
 mod db_commands;
 mod auth;
+mod device_login;
+#[cfg(test)]
+mod test_server;
 mod api_config;
 mod user_manager;
 mod model_manager;
@@ -65,27 +68,40 @@ fn legacy_config_path(app_handle: &tauri::AppHandle) -> Result<std::path::PathBu
         .map_err(|e| format!("Konnte Config-Verzeichnis nicht finden: {}", e))
 }
 
-/// Anmeldung (API-Key + Passwort) im Schluesselbund ablegen — nicht mehr im
-/// Klartext in config.json, wo jedes Programm des Nutzers sie lesen konnte.
-#[tauri::command]
-fn save_config(app_handle: tauri::AppHandle, _api_key: String, config: String) -> Result<(), String> {
-    secret_store::login_save(&config)?;
+/// Anmeldung im Schluesselbund ablegen — nicht mehr im Klartext in config.json,
+/// wo jedes Programm des Nutzers sie lesen konnte. Geraeteschluessel: ohne Passwort.
+pub(crate) fn store_login(app_handle: &tauri::AppHandle, api_key: &str, password: &str) -> Result<(), String> {
+    secret_store::login_store(api_key, password)?;
     // Eine noch liegende Klartext-Datei sofort entfernen
-    if let Ok(p) = legacy_config_path(&app_handle) {
+    if let Ok(p) = legacy_config_path(app_handle) {
         if p.exists() { let _ = fs::remove_file(p); }
     }
     Ok(())
 }
 
 #[tauri::command]
+fn save_theme(theme: String) -> Result<(), String> {
+    secret_store::login_store_theme(&theme)
+}
+
+/// Fehlertext, wenn noch nie eine Anmeldung gespeichert wurde. Das Frontend
+/// unterscheidet daran "nichts da" von "gerade nicht lesbar".
+const NO_CONFIG: &str = "Keine Konfiguration gefunden";
+
+#[tauri::command]
 fn load_config(app_handle: tauri::AppHandle) -> Result<String, String> {
-    if let Some(cfg) = secret_store::login_load()? {
-        return Ok(cfg);
+    match secret_store::login_load() {
+        Ok(Some(cfg)) => return Ok(cfg),
+        Ok(None) => {}
+        // Linux ohne Schluesselbund-Dienst: dort war nie etwas gespeichert,
+        // also Anmeldemaske statt "Anmeldung nicht lesbar" bei jedem Start.
+        Err(e) if cfg!(target_os = "linux") => eprintln!("[Login] {}", e),
+        Err(e) => return Err(e),
     }
     // Umzug: alte config.json einmalig in den Schluesselbund heben
     let legacy = legacy_config_path(&app_handle)?;
     if !legacy.exists() {
-        return Err("Keine Konfiguration gefunden".to_string());
+        return Err(NO_CONFIG.to_string());
     }
     let raw = fs::read_to_string(&legacy)
         .map_err(|e| format!("Konnte Config nicht lesen: {}", e))?;
@@ -222,14 +238,17 @@ fn main() {
         .plugin(tauri_plugin_process::init())
         .invoke_handler(tauri::generate_handler![
             verify_api_key,
-            save_config,
+            save_theme,
             load_config,
             read_model_config,
             get_app_data_dir,
             clear_config,
             force_quit_app,
             open_path_in_finder,
-            auth::validate_credentials,
+            device_login::browser_login_start,
+            device_login::browser_login_reopen,
+            device_login::browser_login_cancel,
+            device_login::browser_login_wait,
             auth::set_diagnostics_consent,
             auth::accept_terms,
             auth::sync_support_tickets,

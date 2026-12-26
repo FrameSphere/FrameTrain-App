@@ -66,6 +66,17 @@ describe('Einstellungen', { timeout: 15000 }, () => {
     expect(await screen.findByPlaceholderText('Gespeichert – zum Ersetzen neuen Token eingeben')).toBeInTheDocument();
   });
 
+  it('zeigt einen Geraeteschluessel nirgends, einen Zugangsschluessel wie bisher', async () => {
+    const key = 'ft_00000000000000000000000000';
+    const { container, unmount } = render(<LanguageProvider><Settings userData={{ ...USER, apiKey: key, deviceKey: true } as never} onLogout={vi.fn()} /></LanguageProvider>);
+    expect(await screen.findByText('Dieses Gerät')).toBeInTheDocument();
+    expect(screen.queryByText('Dein API-Key')).toBeNull();
+    expect(container.innerHTML).not.toContain(key);
+    unmount();
+    render(<LanguageProvider><Settings userData={{ ...USER, apiKey: key, deviceKey: false } as never} onLogout={vi.fn()} /></LanguageProvider>);
+    expect(await screen.findByText('Dein API-Key')).toBeInTheDocument();
+  });
+
   it('bestaetigt den Sprachwechsel in der neuen Sprache', async () => {
     render(<LanguageProvider><Settings userData={USER as never} onLogout={vi.fn()} /></LanguageProvider>);
     fireEvent.click(screen.getByRole('button', { name: /^Sprache/ }));

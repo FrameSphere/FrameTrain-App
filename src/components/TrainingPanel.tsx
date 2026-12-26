@@ -127,7 +127,7 @@ interface RequirementsCheck {
 
 export interface LossPoint { step: number; epoch: number; train_loss: number; val_loss?: number; }
 interface TrainingPanelProps { 
-  userData?: { userId: string; email: string; apiKey: string; password: string };
+  userData?: { userId: string; email: string; apiKey: string };
   onNavigateToAnalysis: (versionId: string) => void; 
 }
 

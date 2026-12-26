@@ -27,7 +27,8 @@ import { takeRequestedSettingsTab } from '../ui/navigationEvents';
 
 interface UserData {
   apiKey: string;
-  password: string;
+  /** Browser-Login: Geraeteschluessel, wird nicht angezeigt */
+  deviceKey?: boolean;
   userId: string;
   email: string;
 }
@@ -776,43 +777,62 @@ export default function Settings({ userData, onLogout }: SettingsProps) {
         </div>
       </div>
 
-      {/* API Key Card */}
-      <div className="bg-white/5 rounded-xl p-6 border border-white/10">
-        <div className="flex items-center justify-between mb-4">
-          <h3 className="text-lg font-semibold text-white">{t('settings.account.apiKeySection.title')}</h3>
-          <Key className="w-5 h-5 text-purple-400" />
+      {/* API-Key; ein Geraeteschluessel bleibt unsichtbar */}
+      {userData.deviceKey ? (
+        <div className="bg-white/5 rounded-xl p-6 border border-white/10">
+          <div className="flex items-center justify-between mb-2">
+            <h3 className="text-lg font-semibold text-white">{t('settings.account.device.title')}</h3>
+            <Monitor className="w-5 h-5 text-purple-400" />
+          </div>
+          <p className="text-sm text-gray-400 mb-4">{t('settings.account.device.text')}</p>
+          <a
+            href="https://frame-train.com/dashboard"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-2 px-4 py-2 bg-white/5 hover:bg-white/10 text-white text-sm rounded-lg transition-colors border border-white/10"
+          >
+            {t('settings.account.device.manage')}
+            <ExternalLink className="w-4 h-4 text-gray-400" />
+          </a>
         </div>
+      ) : (
+        <div className="bg-white/5 rounded-xl p-6 border border-white/10">
+          <div className="flex items-center justify-between mb-4">
+            <h3 className="text-lg font-semibold text-white">{t('settings.account.apiKeySection.title')}</h3>
+            <Key className="w-5 h-5 text-purple-400" />
+          </div>
         
-        <div className="space-y-4">
-          <div>
-            <label className="block text-sm font-medium text-gray-400 mb-1">{t('settings.account.apiKeySection.label')}</label>
-            <div className="flex items-center space-x-2">
-              <div className="flex-1 px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white font-mono text-sm">
-                {showApiKey ? userData.apiKey : '••••••••••••••••••••'}
+          <div className="space-y-4">
+            <div>
+              <label className="block text-sm font-medium text-gray-400 mb-1">{t('settings.account.apiKeySection.label')}</label>
+              <div className="flex items-center space-x-2">
+                <div className="flex-1 px-4 py-2 bg-white/5 border border-white/10 rounded-lg text-white font-mono text-sm">
+                  {showApiKey ? userData.apiKey : '••••••••••••••••••••'}
+                </div>
+                <button
+                  onClick={() => setShowApiKey(!showApiKey)}
+                  className="px-4 py-2 bg-white/5 hover:bg-white/10 text-white rounded-lg transition-colors border border-white/10"
+                >
+                  {showApiKey ? t('settings.account.apiKeySection.hide') : t('settings.account.apiKeySection.show')}
+                </button>
+                <button
+                  onClick={() => copyToClipboard(userData.apiKey)}
+                  className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
+                >
+                  {t('settings.account.copy')}
+                </button>
               </div>
-              <button
-                onClick={() => setShowApiKey(!showApiKey)}
-                className="px-4 py-2 bg-white/5 hover:bg-white/10 text-white rounded-lg transition-colors border border-white/10"
-              >
-                {showApiKey ? t('settings.account.apiKeySection.hide') : t('settings.account.apiKeySection.show')}
-              </button>
-              <button
-                onClick={() => copyToClipboard(userData.apiKey)}
-                className="px-4 py-2 bg-purple-600 hover:bg-purple-700 text-white rounded-lg transition-colors"
-              >
-                {t('settings.account.copy')}
-              </button>
+            </div>
+
+            <div className="flex items-start space-x-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg">
+              <Shield className="w-5 h-5 text-yellow-400 flex-shrink-0 mt-0.5" />
+              <p className="text-sm text-yellow-300">
+                {t('settings.account.apiKeySection.warning')}
+              </p>
             </div>
           </div>
-
-          <div className="flex items-start space-x-2 p-3 bg-yellow-500/10 border border-yellow-500/20 rounded-lg">
-            <Shield className="w-5 h-5 text-yellow-400 flex-shrink-0 mt-0.5" />
-            <p className="text-sm text-yellow-300">
-              {t('settings.account.apiKeySection.warning')}
-            </p>
-          </div>
         </div>
-      </div>
+      )}
 
       {/* HuggingFace Token Card */}
       <div className="bg-white/5 rounded-xl p-6 border border-white/10">

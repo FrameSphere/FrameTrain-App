@@ -2,14 +2,12 @@
 // Verwendet das cloud-hosted Backend anstatt direkter Datenbankverbindung
 
 use serde::{Deserialize, Serialize};
-use reqwest;
 use crate::api_config::endpoints;
 
-#[derive(Debug, Serialize, Deserialize)]
+/// Ohne Debug: enthaelt womoeglich einen Schluessel.
 pub struct ApiKeyValidation {
     pub user_id: String,
     pub email: String,
-    pub is_valid: bool,
     /// None = aeltere Server-Version ohne das Feld (dann nichts erzwingen).
     pub terms_accepted: Option<bool>,
     /// Frueher zugestimmt, aber einer aelteren AGB-Fassung.
@@ -19,9 +17,11 @@ pub struct ApiKeyValidation {
     pub team: Option<serde_json::Value>,
     /// Name der Person auf einem Business-Platz (sonst None).
     pub member_name: Option<String>,
+    /// Neuer Geraeteschluessel, der Key und Passwort ersetzt (Umstellung).
+    pub device_key: Option<String>,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Serialize)]
 struct CredentialRequest {
     #[serde(rename = "apiKey")]
     api_key: String,
@@ -33,17 +33,25 @@ struct CredentialRequest {
     device_name: String,
     /// Platz von einem anderen Geraet uebernehmen
     takeover: bool,
+    /// Alter Key + Passwort: Server soll einen Geraeteschluessel mitschicken
+    #[serde(rename = "issueDeviceKey", skip_serializing_if = "std::ops::Not::not")]
+    issue_device_key: bool,
+    os: &'static str,
+    #[serde(rename = "appVersion")]
+    app_version: &'static str,
 }
 
-#[derive(Debug, Serialize, Deserialize)]
+#[derive(Deserialize)]
 struct CredentialResponse {
     #[serde(rename = "isValid")]
     is_valid: bool,
     #[serde(rename = "userId")]
     user_id: Option<String>,
     email: Option<String>,
-    message: Option<String>,
     error: Option<String>,
+    code: Option<String>,
+    #[serde(rename = "deviceKey")]
+    device_key: Option<String>,
     #[serde(rename = "termsAccepted")]
     terms_accepted: Option<bool>,
     #[serde(rename = "termsUpdated")]
@@ -94,102 +102,107 @@ pub async fn this_device() -> (String, String) {
     .unwrap_or_else(|_| (String::new(), "FrameTrain Desktop".into()))
 }
 
-/// Validiert API-Key und Password über das Backend-API
-#[tauri::command]
-pub async fn validate_credentials(api_key: String, password: String, takeover: Option<bool>) -> Result<ApiKeyValidation, String> {
-    println!("🔐 validate_credentials called (via Backend API)");
-    // Hinweis: API-Key/Passwort werden bewusst NICHT geloggt.
+/// Ob die Geraete-ID wirklich auf der Platte steht. Ein Geraeteschluessel gilt
+/// nur fuer seine ID; mit einer fluechtigen waere er nach dem Neustart wertlos.
+pub async fn device_id_is_stored(device_id: &str) -> bool {
+    let id = device_id.to_string();
+    tauri::async_runtime::spawn_blocking(move || {
+        !id.is_empty() && crate::mcp::config::read_from(&crate::mcp::config::config_path()).device_id == id
+    })
+    .await
+    .unwrap_or(false)
+}
 
-    // 1. Prüfe API-Key Format (lokale Validierung für schnelles Feedback)
-    if !api_key.starts_with("ft_") || api_key.len() < 24 {
-        return Err("Ungültiges API-Key Format".to_string());
-    }
+/// Fehler mit Code fuer das Frontend (src/auth/loginErrors.ts).
+pub fn coded_error(code: &str, message: &str) -> String {
+    serde_json::json!({ "code": code, "message": message }).to_string()
+}
 
-    // Hinweis: Passwort kann leer sein (OAuth-Accounts), Server prüft das
+/// Kein Netz, Server nicht erreichbar oder Zeitueberschreitung.
+pub fn network_error(e: &reqwest::Error) -> String {
+    coded_error("offline", &format!("Netzwerkfehler: {}", e))
+}
 
-    // 2. Leeres Passwort entscheidet der Server: ein neuer Business-Platz hat
-    //    noch keins (Antwort "Passwort festlegen"), alle anderen bekommen
-    //    "Passwort ist erforderlich".
+pub fn retry_after(response: &reqwest::Response) -> Option<u64> {
+    response.headers().get("retry-after")?.to_str().ok()?.trim().parse().ok()
+}
 
-    // 3. Erstelle Request Body
-    let (device_id, device_name) = this_device().await;
-    let request_body = CredentialRequest {
-        api_key: api_key.clone(),
-        password: password.clone(),
-        device_id,
-        device_name,
-        takeover: takeover.unwrap_or(false),
+/// Fehlercodes des Servers, auf die die App reagiert (Vertrag, Abschnitt 3).
+const SERVER_CODES: [&str; 6] =
+    ["invalid_key", "device_mismatch", "access_expired", "password_required", "wrong_password", "rate_limited"];
+
+/// Antwort des Servers in Ergebnis oder Fehler uebersetzen. Bekannte Faelle
+/// tragen einen Code; ohne Code (aelterer Server) bleibt es beim Klartext.
+/// Nur der Code entscheidet spaeter, ob die App gespeicherte Daten loescht —
+/// eine Fehlerseite oder ein 5xx darf das nie ausloesen.
+fn read_validation(status: u16, retry_after: Option<u64>, text: &str) -> Result<ApiKeyValidation, String> {
+    let r: CredentialResponse = match serde_json::from_str(text) {
+        Ok(r) if status < 500 => r,
+        _ => return Err(coded_error("server", &format!("Server antwortet mit {}", status))),
     };
 
-    println!("📡 Sending validation request to backend API...");
-    
-    // 4. Erstelle HTTP Client mit Timeout
+    if !r.is_valid {
+        let message = r.error.clone().unwrap_or_else(|| "Validierung fehlgeschlagen".to_string());
+        if let Some(e) = structured_login_error(&r, &message) {
+            return Err(e);
+        }
+        let code = r.code.as_deref().filter(|c| SERVER_CODES.contains(c))
+            .or(if status == 429 { Some("rate_limited") } else { None });
+        return Err(match code {
+            Some(c) => serde_json::json!({ "code": c, "message": message, "retryAfter": retry_after }).to_string(),
+            None => message,
+        });
+    }
+
+    Ok(ApiKeyValidation {
+        user_id: r.user_id.ok_or_else(|| coded_error("server", "Keine User-ID in der Antwort"))?,
+        email: r.email.ok_or_else(|| coded_error("server", "Keine E-Mail in der Antwort"))?,
+        terms_accepted: r.terms_accepted,
+        terms_updated: r.terms_updated,
+        diagnostics_consent: r.diagnostics_consent,
+        team: r.team.filter(|t| !t.is_null()),
+        member_name: r.member_name,
+        device_key: r.device_key.filter(|k| is_key_format(k)),
+    })
+}
+
+fn is_key_format(key: &str) -> bool {
+    key.starts_with("ft_") && key.len() >= 24
+}
+
+async fn send_validation(url: &str, body: &CredentialRequest) -> Result<ApiKeyValidation, String> {
     let client = reqwest::Client::builder()
         .timeout(std::time::Duration::from_secs(30))
         .build()
-        .map_err(|e| format!("Fehler beim Erstellen des HTTP-Clients: {}", e))?;
+        .map_err(|e| coded_error("server", &format!("Fehler beim Erstellen des HTTP-Clients: {}", e)))?;
+    let response = client.post(url).json(body).send().await.map_err(|e| network_error(&e))?;
+    let status = response.status().as_u16();
+    let wait = retry_after(&response);
+    let text = response.text().await.map_err(|e| network_error(&e))?;
+    // Die Antwort kann einen neuen Schluessel enthalten: nie ausgeben.
+    println!("[Login] Anmeldung geprüft, Status {}", status);
+    read_validation(status, wait, &text)
+}
 
-    // 5. Sende POST-Request an Backend-API
-    let api_url = endpoints::validate_credentials();
-    println!("   API URL: {}", api_url);
-
-    let response = client
-        .post(&api_url)
-        .header("Content-Type", "application/json")
-        .json(&request_body)
-        .send()
-        .await
-        .map_err(|e| {
-            eprintln!("❌ Network error: {}", e);
-            format!("Netzwerkfehler: Keine Verbindung zum Server möglich. {}", e)
-        })?;
-
-    let status = response.status();
-    println!("   Response status: {}", status);
-
-    // 6. Parse Response
-    let response_text = response
-        .text()
-        .await
-        .map_err(|e| format!("Fehler beim Lesen der Antwort: {}", e))?;
-
-    #[cfg(debug_assertions)]
-    println!("   Response body: {}", response_text);
-
-    let credential_response: CredentialResponse = serde_json::from_str(&response_text)
-        .map_err(|e| {
-            eprintln!("❌ JSON parse error: {}", e);
-            format!("Ungültige Antwort vom Server: {}", e)
-        })?;
-
-    // 7. Prüfe Response
-    if !credential_response.is_valid {
-        let error_message = credential_response.error.clone()
-            .unwrap_or_else(|| "Validierung fehlgeschlagen".to_string());
-        println!("   ❌ Validation failed: {}", error_message);
-        return Err(structured_login_error(&credential_response, &error_message).unwrap_or(error_message));
+/// Prueft API-Key und Passwort beim Server. Ein leeres Passwort entscheidet der
+/// Server: Geraeteschluessel brauchen keins, neue Business-Plaetze legen eins fest.
+pub async fn validate_credentials(api_key: &str, password: &str, takeover: bool) -> Result<ApiKeyValidation, String> {
+    if !is_key_format(api_key) {
+        return Err("Ungültiges API-Key Format".to_string());
     }
-
-    // 8. Extrahiere User-Daten
-    let user_id = credential_response.user_id
-        .ok_or_else(|| "Keine User-ID in der Antwort".to_string())?;
-    
-    let email = credential_response.email
-        .ok_or_else(|| "Keine E-Mail in der Antwort".to_string())?;
-
-    println!("✅ Login successful for: {}", email);
-
-    // 9. Erfolgreiche Validierung
-    Ok(ApiKeyValidation {
-        user_id,
-        email,
-        is_valid: true,
-        terms_accepted: credential_response.terms_accepted,
-        terms_updated: credential_response.terms_updated,
-        diagnostics_consent: credential_response.diagnostics_consent,
-        team: credential_response.team.filter(|t| !t.is_null()),
-        member_name: credential_response.member_name,
-    })
+    let (device_id, device_name) = this_device().await;
+    // Alter Weg: der Server darf auf einen Geraeteschluessel umstellen (Vertrag, Abschnitt 4)
+    let issue_device_key = !password.is_empty() && device_id_is_stored(&device_id).await;
+    send_validation(&endpoints::validate_credentials(), &CredentialRequest {
+        api_key: api_key.to_string(),
+        password: password.to_string(),
+        device_id,
+        device_name,
+        takeover,
+        issue_device_key,
+        os: crate::device_login::os_name(),
+        app_version: env!("CARGO_PKG_VERSION"),
+    }).await
 }
 
 async fn post_json(url: String, body: serde_json::Value) -> Result<serde_json::Value, String> {
@@ -310,9 +323,80 @@ mod tests {
 
     #[tokio::test]
     async fn test_api_key_format_validation() {
-        // Test ungültiges Format
-        let result = validate_credentials("invalid".to_string(), "password123".to_string(), None).await;
-        assert!(result.is_err());
-        assert!(result.unwrap_err().contains("Ungültiges API-Key Format"));
+        let result = validate_credentials("invalid", "password123", false).await;
+        assert!(result.err().unwrap().contains("Ungültiges API-Key Format"));
+    }
+
+    fn code(e: Option<String>) -> String {
+        let e = e.expect("Fehler erwartet");
+        serde_json::from_str::<serde_json::Value>(&e).ok()
+            .and_then(|v| v["code"].as_str().map(str::to_string))
+            .unwrap_or_else(|| format!("klartext:{}", e))
+    }
+
+    #[test]
+    fn jeder_fehlercode_kommt_beim_frontend_an() {
+        for (status, c) in [(401, "invalid_key"), (401, "device_mismatch"), (403, "access_expired"),
+                            (400, "password_required"), (401, "wrong_password"), (429, "rate_limited")] {
+            let body = format!(r#"{{"isValid":false,"error":"x","code":"{}"}}"#, c);
+            assert_eq!(code(read_validation(status, None, &body).err()), c);
+        }
+        let limited = read_validation(429, Some(90), r#"{"isValid":false,"error":"x"}"#).err().unwrap();
+        assert!(limited.contains("\"rate_limited\"") && limited.contains("90"));
+    }
+
+    #[test]
+    fn stoerungen_gelten_nie_als_ungueltiger_schluessel() {
+        // Selbst wenn eine 5xx-Antwort wie eine Absage aussieht
+        assert_eq!(code(read_validation(500, None, r#"{"isValid":false,"error":"x","code":"invalid_key"}"#).err()), "server");
+        assert_eq!(code(read_validation(502, None, "<html>").err()), "server");
+        assert_eq!(code(read_validation(200, None, "<html>WLAN-Anmeldung</html>").err()), "server");
+        assert_eq!(code(read_validation(403, None, "Forbidden").err()), "server");
+        // Aelterer Server ohne Code: Klartext, also ebenfalls kein Loeschen
+        assert_eq!(code(read_validation(401, None, r#"{"isValid":false,"error":"Falsches Passwort"}"#).err()), "klartext:Falsches Passwort");
+    }
+
+    #[test]
+    fn platz_antworten_gehen_vor_dem_code() {
+        let body = r#"{"isValid":false,"error":"x","code":"password_required","needsSeatPassword":true}"#;
+        assert_eq!(code(read_validation(403, None, body).err()), "seat_password");
+        let body = r#"{"isValid":false,"error":"x","seatLocked":true,"code":"invalid_key"}"#;
+        assert_eq!(code(read_validation(401, None, body).err()), "seat_locked");
+    }
+
+    const NEW_KEY: &str = "ft_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";
+
+    #[test]
+    fn geraeteschluessel_nur_wenn_der_server_einen_schickt() {
+        let ok = format!(r#"{{"isValid":true,"userId":"u","email":"e","deviceKey":"{}"}}"#, NEW_KEY);
+        assert_eq!(read_validation(200, None, &ok).ok().unwrap().device_key.as_deref(), Some(NEW_KEY));
+        for body in [r#"{"isValid":true,"userId":"u","email":"e"}"#,
+                     r#"{"isValid":true,"userId":"u","email":"e","deviceKey":null}"#,
+                     r#"{"isValid":true,"userId":"u","email":"e","deviceKey":"kaputt"}"#] {
+            assert!(read_validation(200, None, body).ok().unwrap().device_key.is_none());
+        }
+    }
+
+    fn request(password: &str) -> CredentialRequest {
+        CredentialRequest {
+            api_key: NEW_KEY.into(), password: password.into(), device_id: "geraet-1".into(), device_name: "Mac".into(),
+            takeover: false, issue_device_key: !password.is_empty(), os: "mac", app_version: "1.13.0",
+        }
+    }
+
+    #[tokio::test]
+    async fn anfrage_an_den_server() {
+        let ok = r#"{"isValid":true,"userId":"u","email":"e"}"#;
+        let s = crate::test_server::MockServer::start(vec![(200, ok, None), (200, ok, None)]);
+        assert!(send_validation(&s.url("/v"), &request("")).await.is_ok());
+        assert!(send_validation(&s.url("/v"), &request("geheim")).await.is_ok());
+        let seen = s.requests();
+        assert_eq!(seen[0]["password"], "");
+        assert_eq!(seen[0]["deviceId"], "geraet-1");
+        assert!(seen[0].get("issueDeviceKey").is_none(), "Geraeteschluessel nicht erneut anfordern");
+        assert_eq!(seen[1]["issueDeviceKey"], true);
+        assert_eq!(seen[1]["os"], "mac");
+        assert_eq!(seen[1]["appVersion"], "1.13.0");
+        assert_eq!(code(send_validation(&crate::test_server::closed_port(), &request("")).await.err()), "offline");
     }
 }

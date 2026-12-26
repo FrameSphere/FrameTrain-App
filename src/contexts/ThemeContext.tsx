@@ -174,14 +174,7 @@ export function ThemeProvider({ children }: { children: ReactNode }) {
     
     // Save theme preference
     try {
-      const config = await invoke<string>('load_config').catch(() => '{}');
-      const parsedConfig = JSON.parse(config);
-      parsedConfig.theme = themeId;
-      
-      await invoke('save_config', {
-        apiKey: parsedConfig.api_key || '',
-        config: JSON.stringify(parsedConfig),
-      });
+      await invoke('save_theme', { theme: themeId });
     } catch (error) {
       console.error('Failed to save theme:', error);
     }

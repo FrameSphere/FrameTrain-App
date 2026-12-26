@@ -271,6 +271,74 @@
         "locked": "You were signed out because the team owner locked your seat.",
         "no_access": "You were signed out because your team's access has expired. Contact the team owner."
       }
+    },
+    "browser": {
+      "intro": "Your browser opens. Confirm the sign-in there and this app continues automatically.",
+      "submit": "Sign in with browser",
+      "starting": "Opening browser...",
+      "useKey": "Sign in with an access key",
+      "useBrowser": "Sign in with browser",
+      "waitTitle": "Confirm in your browser",
+      "waitText": "Check that the same code is shown there, then confirm the sign-in.",
+      "codeLabel": "Code: {code}",
+      "waiting": "Waiting for your confirmation",
+      "waitOffline": "No internet connection. This continues as soon as you are back online.",
+      "notOpened": "The browser could not be opened. Open this link yourself:",
+      "copyLink": "Copy link",
+      "linkCopied": "Link copied",
+      "reopen": "Open browser again",
+      "cancel": "Cancel",
+      "errors": {
+        "denied": "The sign-in was declined in the browser. You can start again.",
+        "expired": "The code has expired. Start the sign-in again.",
+        "offline": "No connection to FrameTrain. Check your internet and try again.",
+        "server": "FrameTrain is not available right now. Try again in a few minutes.",
+        "storage": "FrameTrain cannot save data on this computer. Check its permissions and the free disk space.",
+        "rate_limited": "Too many attempts. Wait {count} minutes and try again.",
+        "rate_limited_one": "Too many attempts. Wait one minute and try again."
+      }
+    },
+    "hint": {
+      "disconnected": "The access on this device is no longer valid. Sign in again.",
+      "password": "Your saved password no longer works. Sign in again.",
+      "other": "Automatic sign-in did not work. Sign in again."
+    },
+    "issue": {
+      "access_expired": {
+        "title": "Your access has ended",
+        "text": "Your trial or subscription has ended. Your projects, models and datasets stay on this computer."
+      },
+      "offline": {
+        "title": "No connection",
+        "text": "FrameTrain could not check your sign-in. You stay signed in once the connection is back."
+      },
+      "server": {
+        "title": "FrameTrain is not available right now",
+        "text": "The server is not responding as expected. Your sign-in stays saved."
+      },
+      "rate_limited": {
+        "title": "Too many attempts",
+        "text": "Wait {count} minutes and try again. Your sign-in stays saved.",
+        "text_one": "Wait one minute and try again. Your sign-in stays saved."
+      },
+      "storage": {
+        "title": "Sign-in could not be read",
+        "text": "FrameTrain could not read your saved sign-in from the keychain. Allow access and try again."
+      },
+      "teamHint": "Using a team seat? Contact the owner of your team.",
+      "note": {
+        "access_expired": "No active subscription found yet. After payment it can take a moment.",
+        "offline": "No internet connection.",
+        "server": "FrameTrain is not available right now.",
+        "rate_limited": "Too many attempts. Wait {count} minutes.",
+        "rate_limited_one": "Too many attempts. Wait one minute.",
+        "storage": "The saved sign-in could not be read."
+      },
+      "activate": "Activate subscription",
+      "recheck": "Check again",
+      "retry": "Try again",
+      "checking": "Checking...",
+      "otherLogin": "Sign in another way"
     }
   },
   "settings": {
@@ -342,6 +410,11 @@
         "message": "The name @{name} is already being used by someone else.",
         "tip": "Try a different community name, e.g. with numbers or underscores.",
         "retry": "Try a Different Name"
+      },
+      "device": {
+        "title": "This device",
+        "text": "This device is connected to your account. You can disconnect it in the dashboard under “Connected devices”.",
+        "manage": "Manage devices"
       }
     },
     "appearance": {

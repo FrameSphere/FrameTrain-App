@@ -271,6 +271,74 @@
         "locked": "Du wurdest abgemeldet, weil der Team-Inhaber deinen Platz gesperrt hat.",
         "no_access": "Du wurdest abgemeldet, weil der Zugang deines Teams abgelaufen ist. Wende dich an den Team-Inhaber."
       }
+    },
+    "browser": {
+      "intro": "Dein Browser öffnet sich. Bestätige dort die Anmeldung, dann geht es hier automatisch weiter.",
+      "submit": "Im Browser anmelden",
+      "starting": "Browser wird geöffnet...",
+      "useKey": "Mit Zugangsschlüssel anmelden",
+      "useBrowser": "Im Browser anmelden",
+      "waitTitle": "Im Browser bestätigen",
+      "waitText": "Prüfe, ob dort derselbe Code steht, und bestätige die Anmeldung.",
+      "codeLabel": "Code: {code}",
+      "waiting": "Warte auf deine Bestätigung",
+      "waitOffline": "Keine Internetverbindung. Sobald sie wieder da ist, geht es weiter.",
+      "notOpened": "Der Browser ließ sich nicht öffnen. Öffne diesen Link selbst:",
+      "copyLink": "Link kopieren",
+      "linkCopied": "Link kopiert",
+      "reopen": "Browser erneut öffnen",
+      "cancel": "Abbrechen",
+      "errors": {
+        "denied": "Die Anmeldung wurde im Browser abgelehnt. Du kannst sie neu starten.",
+        "expired": "Der Code ist abgelaufen. Starte die Anmeldung neu.",
+        "offline": "Keine Verbindung zu FrameTrain. Prüfe dein Internet und versuche es erneut.",
+        "server": "FrameTrain ist gerade nicht erreichbar. Versuche es in ein paar Minuten erneut.",
+        "storage": "FrameTrain kann auf diesem Computer keine Daten speichern. Prüfe die Zugriffsrechte und den freien Speicherplatz.",
+        "rate_limited": "Zu viele Versuche. Warte {count} Minuten und versuche es erneut.",
+        "rate_limited_one": "Zu viele Versuche. Warte eine Minute und versuche es erneut."
+      }
+    },
+    "hint": {
+      "disconnected": "Der Zugang auf diesem Gerät gilt nicht mehr. Melde dich neu an.",
+      "password": "Dein gespeichertes Passwort stimmt nicht mehr. Melde dich neu an.",
+      "other": "Die automatische Anmeldung hat nicht geklappt. Melde dich neu an."
+    },
+    "issue": {
+      "access_expired": {
+        "title": "Dein Zugang ist abgelaufen",
+        "text": "Deine Testphase oder dein Abo ist beendet. Deine Projekte, Modelle und Datasets bleiben auf diesem Computer gespeichert."
+      },
+      "offline": {
+        "title": "Keine Verbindung",
+        "text": "FrameTrain konnte deine Anmeldung nicht prüfen. Du bleibst angemeldet, sobald die Verbindung wieder steht."
+      },
+      "server": {
+        "title": "FrameTrain ist gerade nicht erreichbar",
+        "text": "Der Server antwortet nicht wie erwartet. Deine Anmeldung bleibt gespeichert."
+      },
+      "rate_limited": {
+        "title": "Zu viele Versuche",
+        "text": "Warte {count} Minuten und versuche es erneut. Deine Anmeldung bleibt gespeichert.",
+        "text_one": "Warte eine Minute und versuche es erneut. Deine Anmeldung bleibt gespeichert."
+      },
+      "storage": {
+        "title": "Anmeldung nicht lesbar",
+        "text": "FrameTrain konnte deine gespeicherte Anmeldung nicht aus dem Schlüsselbund lesen. Erlaube den Zugriff und versuche es erneut."
+      },
+      "teamHint": "Nutzt du einen Team-Platz? Dann wende dich an den Inhaber deines Teams.",
+      "note": {
+        "access_expired": "Noch kein aktives Abo gefunden. Nach der Zahlung kann es einen Moment dauern.",
+        "offline": "Keine Internetverbindung.",
+        "server": "FrameTrain ist gerade nicht erreichbar.",
+        "rate_limited": "Zu viele Versuche. Warte {count} Minuten.",
+        "rate_limited_one": "Zu viele Versuche. Warte eine Minute.",
+        "storage": "Die gespeicherte Anmeldung ließ sich nicht lesen."
+      },
+      "activate": "Abo aktivieren",
+      "recheck": "Erneut prüfen",
+      "retry": "Erneut versuchen",
+      "checking": "Wird geprüft...",
+      "otherLogin": "Anders anmelden"
     }
   },
   "settings": {
@@ -342,6 +410,11 @@
         "message": "Der Name @{name} wird bereits von jemandem anderem verwendet.",
         "tip": "Versuche einen anderen Community-Namen, z. B. mit Zahlen oder Unterstrichen.",
         "retry": "Einen anderen Namen versuchen"
+      },
+      "device": {
+        "title": "Dieses Gerät",
+        "text": "Dieses Gerät ist mit deinem Konto verbunden. Im Dashboard unter „Verbundene Geräte“ kannst du es trennen.",
+        "manage": "Geräte verwalten"
       }
     },
     "appearance": {

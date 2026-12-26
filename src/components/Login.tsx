@@ -1,10 +1,18 @@
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { Key, Lock, AlertCircle, Eye, EyeOff, ExternalLink, Info, MonitorSmartphone, Users } from 'lucide-react';
+import { Key, Lock, Eye, EyeOff, ExternalLink, Info, MonitorSmartphone, Users } from 'lucide-react';
 import { useTheme } from '../contexts/ThemeContext';
-import BrandMark from './ui/BrandMark';
 import { useLanguage } from '../contexts/LanguageContext';
 import { parseSeatLoginError, type SeatEndReason, type SeatLoginError } from '../team/team';
+import { minutes, parseLoginFailure, PAYMENT_URL } from '../auth/loginErrors';
+import BrowserLogin from './BrowserLogin';
+import LoginFrame, { LoginAlert, LoginSpinner, QUIET_BUTTON } from './LoginFrame';
+
+/** Warum die automatische Anmeldung nicht geklappt hat. */
+export interface LoginHint {
+  kind: 'disconnected' | 'password' | 'other';
+  message?: string;
+}
 
 interface LoginProps {
   onLogin: (apiKey: string, password: string, takeover?: boolean) => Promise<void>;
@@ -12,11 +20,17 @@ interface LoginProps {
   resume?: { apiKey: string; password: string; error: string } | null;
   /** Business: warum die App zuletzt abgemeldet hat */
   notice?: SeatEndReason | null;
+  hint?: LoginHint | null;
+  /** Browser-Login bestaetigt: Schluessel pruefen und anmelden */
+  onBrowserApproved: (apiKey: string) => Promise<void>;
 }
 
 const SEAT_PASSWORD_MIN = 8;
 
-export default function Login({ onLogin, resume = null, notice = null }: LoginProps) {
+export default function Login({ onLogin, onBrowserApproved, resume = null, notice = null, hint = null }: LoginProps) {
+  // Business-Plaetze haben kein Website-Konto und brauchen den Zugangsschluessel
+  const [mode, setMode] = useState<'browser' | 'key'>(resume || notice ? 'key' : 'browser');
+  const [expired, setExpired] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -33,6 +47,7 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
   // Anmeldung beim Start: Daten und Rueckfrage uebernehmen
   useEffect(() => {
     if (!resume) return;
+    setMode('key');
     setApiKey(resume.apiKey);
     setPassword(resume.password);
     setSeat(parseSeatLoginError(resume.error));
@@ -44,7 +59,12 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
       setSeat(seatError);
       return;
     }
-    const msg: string = seatError?.message || (err as any)?.message || (typeof err === 'string' ? err : '') || t('login.errors.loginFailed');
+    const failure = parseLoginFailure(err);
+    setExpired(failure.code === 'access_expired');
+    const msg: string =
+      failure.code === 'offline' || failure.code === 'server' ? t(`login.browser.errors.${failure.code}`)
+      : failure.code === 'rate_limited' ? t('login.browser.errors.rate_limited', { count: minutes(failure.retryAfter) })
+      : failure.message || t('login.errors.loginFailed');
     if (msg.includes('Kein Desktop-Passwort') || msg.includes('desktop-password') || msg.includes('needsDesktopPassword')) {
       setNeedsDesktopPassword(true);
     }
@@ -91,6 +111,7 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
     e.preventDefault();
     setError('');
     setNeedsDesktopPassword(false);
+    setExpired(false);
 
     if (!apiKey.startsWith('ft_') || apiKey.length < 24) {
       setError(t('login.errors.apiKeyInvalid'));
@@ -112,24 +133,8 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
     }
   };
 
-  const Spinner = () => (
-    <svg className="animate-spin h-5 w-5" viewBox="0 0 24 24" fill="none">
-      <circle className="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="4" />
-      <path className="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z" />
-    </svg>
-  );
-
   return (
-    <div className={`min-h-screen flex items-center justify-center bg-gradient-to-br ${currentTheme.colors.background} p-4`}>
-      <div className="w-full max-w-md">
-
-        {/* Logo & Header */}
-        <div className="text-center mb-8">
-          <div className="inline-flex mb-4"><BrandMark size={64} className="ft-mark-shadow" /></div>
-          <h1 className="text-[30px] font-semibold tracking-[-0.035em] text-white mb-1">FrameTrain</h1>
-          <p className="text-gray-400">{t('login.tagline')}</p>
-        </div>
-
+    <LoginFrame>
         {/* Business: Hinweis, warum zuletzt abgemeldet wurde */}
         {notice && !seat && (
           <div role="status" className="mb-4 flex items-start gap-2 p-3 rounded-lg border border-white/10 bg-white/5">
@@ -138,7 +143,18 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
           </div>
         )}
 
-        {seat?.code === 'seat_password' ? (
+        {hint && !seat && (
+          <div role="status" className="mb-4 flex items-start gap-2 p-3 rounded-lg border border-white/10 bg-white/5">
+            <Info className="w-4 h-4 text-gray-300 flex-shrink-0 mt-0.5" aria-hidden="true" />
+            <p className="text-sm text-gray-300">
+              {t(`login.hint.${hint.kind}`)}{hint.message ? ` (${hint.message})` : ''}
+            </p>
+          </div>
+        )}
+
+        {mode === 'browser' && !seat ? (
+          <BrowserLogin onApproved={onBrowserApproved} onUseKey={() => { setError(''); setMode('key'); }} />
+        ) : seat?.code === 'seat_password' ? (
           /* Business-Platz, erste Anmeldung: eigenes Passwort festlegen */
           <form onSubmit={setSeatPassword} className="ft-sheet rounded-[20px] p-8">
             <h2 className="text-[19px] font-semibold tracking-[-0.02em] text-white mb-1">{t('login.seat.passwordTitle')}</h2>
@@ -170,15 +186,10 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
                 {t('login.seat.showPassword')}
               </label>
             </div>
-            {error && (
-              <div className="mb-4 flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-                <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-red-300">{error}</p>
-              </div>
-            )}
+            {error && <LoginAlert>{error}</LoginAlert>}
             <button type="submit" disabled={loading || !newPassword}
               className={`w-full py-3 px-4 bg-gradient-to-r ${currentTheme.colors.gradient} text-white font-semibold rounded-lg hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2`}>
-              {loading ? <><Spinner />{t('login.submitting')}</> : t('login.seat.passwordSubmit')}
+              {loading ? <><LoginSpinner />{t('login.submitting')}</> : t('login.seat.passwordSubmit')}
             </button>
             <button type="button" onClick={() => { setSeat(null); setError(''); }} disabled={loading}
               className="w-full mt-3 py-2 text-sm text-gray-400 hover:text-white transition-colors">
@@ -195,15 +206,10 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
             <p className="text-sm text-gray-400 mb-6">
               {t('login.seat.inUseText', { device: seat.deviceName || t('login.seat.otherDevice') })}
             </p>
-            {error && (
-              <div className="mb-4 flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-                <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-                <p className="text-sm text-red-300">{error}</p>
-              </div>
-            )}
+            {error && <LoginAlert>{error}</LoginAlert>}
             <button type="button" onClick={() => { void takeOver(); }} disabled={loading}
               className={`w-full py-3 px-4 bg-gradient-to-r ${currentTheme.colors.gradient} text-white font-semibold rounded-lg hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2`}>
-              {loading ? <><Spinner />{t('login.submitting')}</> : t('login.seat.takeover')}
+              {loading ? <><LoginSpinner />{t('login.submitting')}</> : t('login.seat.takeover')}
             </button>
             <button type="button" onClick={() => { setSeat(null); setError(''); }} disabled={loading}
               className="w-full mt-3 py-2 text-sm text-gray-400 hover:text-white transition-colors">
@@ -260,6 +266,8 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
               <button
                 type="button"
                 onClick={() => setShowPassword(p => !p)}
+                aria-label={t('login.seat.showPassword')}
+                aria-pressed={showPassword}
                 className="absolute inset-y-0 right-0 pr-3 flex items-center text-gray-400 hover:text-white transition-colors"
               >
                 {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
@@ -282,23 +290,20 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
 
           {/* Fehlermeldung */}
           {error && (
-            <div className="mb-4 flex items-start gap-2 p-3 bg-red-500/10 border border-red-500/20 rounded-lg">
-              <AlertCircle className="w-4 h-4 text-red-400 flex-shrink-0 mt-0.5" />
-              <div className="flex-1">
-                <p className="text-sm text-red-300">{error}</p>
-                {needsDesktopPassword && (
-                  <a
-                    href="https://frame-train.com/dashboard"
-                    target="_blank"
-                    rel="noreferrer"
-                    className="inline-flex items-center gap-1 mt-1.5 text-xs text-purple-400 hover:text-purple-300 underline"
-                  >
-                    <ExternalLink className="w-3 h-3" />
-                    {t('login.dashboardLink')}
-                  </a>
-                )}
-              </div>
-            </div>
+            <LoginAlert>
+              <p>{error}</p>
+              {(needsDesktopPassword || expired) && (
+                <a
+                  href={expired ? PAYMENT_URL : 'https://frame-train.com/dashboard'}
+                  target="_blank"
+                  rel="noreferrer"
+                  className="inline-flex items-center gap-1 mt-1.5 text-xs text-purple-400 hover:text-purple-300 underline"
+                >
+                  <ExternalLink className="w-3 h-3" />
+                  {t(expired ? 'login.issue.activate' : 'login.dashboardLink')}
+                </a>
+              )}
+            </LoginAlert>
           )}
 
           <button
@@ -306,32 +311,31 @@ export default function Login({ onLogin, resume = null, notice = null }: LoginPr
             disabled={loading || !apiKey}
             className={`w-full py-3 px-4 bg-gradient-to-r ${currentTheme.colors.gradient} text-white font-semibold rounded-lg hover:opacity-90 transition-all disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2`}
           >
-            {loading ? <><Spinner />{t('login.submitting')}</> : t('login.submit')}
+            {loading ? <><LoginSpinner />{t('login.submitting')}</> : t('login.submit')}
           </button>
         </form>
         )}
 
-        {/* Dauerhafter Weg zum Dashboard. Bisher tauchte der Link nur bei
-            einer bestimmten Fehlermeldung auf — wer noch gar keinen API-Key
-            hatte, sass auf diesem Screen fest, denn der Hinweis "Dein API-Key
-            aus dem FrameTrain Dashboard" war reiner Text. */}
-        <div className="mt-6 pt-5 border-t border-white/10 space-y-2 text-center">
-          <a
-            href="https://frame-train.com/dashboard"
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-1.5 text-sm text-purple-400 hover:text-purple-300 transition-colors"
-          >
-            <ExternalLink className="w-3.5 h-3.5" />
-            {t('login.noKeyLink')}
-          </a>
-          <p className="text-xs text-gray-600">{t('login.noKeyHint')}</p>
-        </div>
-
-        <p className="mt-8 text-center text-sm text-gray-500">
-          {t('login.footer')}
-        </p>
-      </div>
-    </div>
+        {/* Wer keinen API-Key hat, findet hier den Weg dorthin. */}
+        {mode === 'key' && !seat && (
+          <div className="mt-4 space-y-2 text-center">
+            <button type="button" disabled={loading} onClick={() => { setError(''); setMode('browser'); }} className={QUIET_BUTTON}>
+              {t('login.browser.useBrowser')}
+            </button>
+            <div className="pt-4 border-t border-white/10 space-y-2">
+              <a
+                href="https://frame-train.com/dashboard"
+                target="_blank"
+                rel="noreferrer"
+                className="inline-flex items-center gap-1.5 text-sm text-purple-400 hover:text-purple-300 transition-colors"
+              >
+                <ExternalLink className="w-3.5 h-3.5" />
+                {t('login.noKeyLink')}
+              </a>
+              <p className="text-xs text-gray-600">{t('login.noKeyHint')}</p>
+            </div>
+          </div>
+        )}
+    </LoginFrame>
   );
 }

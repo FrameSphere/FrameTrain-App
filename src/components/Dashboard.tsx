@@ -28,7 +28,8 @@ import { useTrainingContext } from '../contexts/TrainingContext';
 
 interface UserData {
   apiKey: string;
-  password: string;
+  /** Browser-Login: Geraeteschluessel, wird nirgends angezeigt */
+  deviceKey?: boolean;
   userId: string;
   email: string;
   team: TeamInfo | null;
