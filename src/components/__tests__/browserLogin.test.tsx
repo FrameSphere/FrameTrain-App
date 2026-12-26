@@ -211,7 +211,6 @@ describe('App-Start mit gespeicherter Anmeldung', () => {
     render(<App />);
     fireEvent.click(await screen.findByRole('button', { name: L.issue.activate }));
     expect(openUrl).toHaveBeenCalledWith('https://frame-train.com/payment');
-    expect(screen.queryByText(L.issue.teamHint)).toBeNull();
 
     const recheck = () => act(async () => { fireEvent.click(screen.getByRole('button', { name: L.issue.recheck })); });
     await recheck();
@@ -225,6 +224,28 @@ describe('App-Start mit gespeicherter Anmeldung', () => {
     backend.login_user = a => session(a.apiKey as string, true);
     await recheck();
     await user();
+  });
+
+  it('access_expired mit Key und Passwort: ohne seat fuehrt der Bildschirm zur Zahlung', async () => {
+    saved({ api_key: OLD_KEY, password: 'geheim1' });
+    backend.login_user = () => err('access_expired', { seat: false });
+    render(<App />);
+    expect(await screen.findByRole('button', { name: L.issue.activate })).toBeTruthy();
+    expect(screen.getByText(L.issue.access_expired.text)).toBeTruthy();
+    expect(screen.queryByText(L.issue.access_expired.seatText)).toBeNull();
+  });
+
+  it('access_expired mit seat: Team-Inhaber statt Zahlung, auch nach einer Stoerung', async () => {
+    saved({ api_key: OLD_KEY, password: 'geheim1' });
+    backend.login_user = () => err('access_expired', { seat: true });
+    render(<App />);
+    expect(await screen.findByText(L.issue.access_expired.seatText)).toBeTruthy();
+    backend.login_user = () => err('offline');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: L.issue.recheck })); });
+    expect(screen.getByText(L.issue.note.offline)).toBeTruthy();
+    expect(screen.getByText(L.issue.access_expired.seatText)).toBeTruthy();
+    expect(screen.queryByRole('button', { name: L.issue.activate })).toBeNull();
+    expect(calls('clear_config')).toHaveLength(0);
   });
 
   it.each(['wrong_password', 'password_required'])('%s: neu anmelden, Daten bleiben bis dahin', async code => {
@@ -313,6 +334,14 @@ describe('Zugangsschluessel und Business-Platz', () => {
     await openKeyForm();
     await submit();
     expect((await screen.findByRole('link', { name: L.issue.activate })).getAttribute('href')).toBe('https://frame-train.com/payment');
+  });
+
+  it('abgelaufener Platz in der Maske: Team-Inhaber, kein Link zur Zahlung', async () => {
+    backend.login_user = () => err('access_expired', { seat: true });
+    await openKeyForm();
+    await submit();
+    expect((await screen.findByRole('alert')).textContent).toBe(L.issue.access_expired.seatText);
+    expect(screen.queryByRole('link', { name: L.issue.activate })).toBeNull();
   });
 
   it.each([

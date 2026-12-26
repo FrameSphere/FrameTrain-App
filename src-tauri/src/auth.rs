@@ -50,6 +50,8 @@ struct CredentialResponse {
     email: Option<String>,
     error: Option<String>,
     code: Option<String>,
+    /// Zu access_expired: der Zugang gehoert zu einem Business-Platz
+    seat: Option<bool>,
     #[serde(rename = "deviceKey")]
     device_key: Option<String>,
     #[serde(rename = "termsAccepted")]
@@ -149,7 +151,7 @@ fn read_validation(status: u16, retry_after: Option<u64>, text: &str) -> Result<
         let code = r.code.as_deref().filter(|c| SERVER_CODES.contains(c))
             .or(if status == 429 { Some("rate_limited") } else { None });
         return Err(match code {
-            Some(c) => serde_json::json!({ "code": c, "message": message, "retryAfter": retry_after }).to_string(),
+            Some(c) => serde_json::json!({ "code": c, "message": message, "retryAfter": retry_after, "seat": r.seat == Some(true) }).to_string(),
             None => message,
         });
     }
@@ -343,6 +345,16 @@ mod tests {
         }
         let limited = read_validation(429, Some(90), r#"{"isValid":false,"error":"x"}"#).err().unwrap();
         assert!(limited.contains("\"rate_limited\"") && limited.contains("90"));
+    }
+
+    #[test]
+    fn abgelaufener_platz_ist_als_platz_erkennbar() {
+        let seat = |body: &str| {
+            let e = read_validation(403, None, body).err().unwrap();
+            serde_json::from_str::<serde_json::Value>(&e).unwrap()["seat"].clone()
+        };
+        assert_eq!(seat(r#"{"isValid":false,"error":"x","code":"access_expired","seat":true}"#), true);
+        assert_eq!(seat(r#"{"isValid":false,"error":"x","code":"access_expired"}"#), false);
     }
 
     #[test]

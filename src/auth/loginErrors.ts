@@ -18,6 +18,8 @@ export interface LoginFailure {
   message: string;
   /** Sekunden bis zum naechsten Versuch (nur rate_limited) */
   retryAfter: number | null;
+  /** access_expired bei einem Business-Platz: dort zahlt der Team-Inhaber */
+  seat: boolean;
 }
 
 export function parseLoginFailure(raw: unknown): LoginFailure {
@@ -30,10 +32,11 @@ export function parseLoginFailure(raw: unknown): LoginFailure {
         code,
         message: typeof v?.message === 'string' ? v.message : '',
         retryAfter: typeof v?.retryAfter === 'number' ? v.retryAfter : null,
+        seat: v?.seat === true,
       };
     } catch { /* kein JSON */ }
   }
-  return { code: null, message: text, retryAfter: null };
+  return { code: null, message: text, retryAfter: null, seat: false };
 }
 
 /** Nur hier darf die App die gespeicherte Anmeldung loeschen: Der Server sagt

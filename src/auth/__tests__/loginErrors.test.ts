@@ -14,7 +14,7 @@ describe('Anmeldefehler', () => {
   });
 
   it('liest Klartext, Fehlerobjekte und kaputtes JSON', () => {
-    expect(parseLoginFailure('Falsches Passwort')).toEqual({ code: null, message: 'Falsches Passwort', retryAfter: null });
+    expect(parseLoginFailure('Falsches Passwort')).toEqual({ code: null, message: 'Falsches Passwort', retryAfter: null, seat: false });
     expect(parseLoginFailure(new Error('x')).message).toBe('x');
     expect(parseLoginFailure('{kaputt').code).toBeNull();
     expect(parseLoginFailure(undefined).message).toBe('');

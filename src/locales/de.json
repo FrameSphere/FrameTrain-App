@@ -306,7 +306,8 @@
     "issue": {
       "access_expired": {
         "title": "Dein Zugang ist abgelaufen",
-        "text": "Deine Testphase oder dein Abo ist beendet. Deine Projekte, Modelle und Datasets bleiben auf diesem Computer gespeichert."
+        "text": "Deine Testphase oder dein Abo ist beendet. Deine Projekte, Modelle und Datasets bleiben auf diesem Computer gespeichert.",
+        "seatText": "Der Zugang deines Teams ist abgelaufen. Wende dich an den Inhaber deines Teams. Deine Projekte, Modelle und Datasets bleiben auf diesem Computer gespeichert."
       },
       "offline": {
         "title": "Keine Verbindung",
@@ -325,14 +326,14 @@
         "title": "Anmeldung nicht lesbar",
         "text": "FrameTrain konnte deine gespeicherte Anmeldung nicht aus dem Schlüsselbund lesen. Erlaube den Zugriff und versuche es erneut."
       },
-      "teamHint": "Nutzt du einen Team-Platz? Dann wende dich an den Inhaber deines Teams.",
       "note": {
         "access_expired": "Noch kein aktives Abo gefunden. Nach der Zahlung kann es einen Moment dauern.",
         "offline": "Keine Internetverbindung.",
         "server": "FrameTrain ist gerade nicht erreichbar.",
         "rate_limited": "Zu viele Versuche. Warte {count} Minuten.",
         "rate_limited_one": "Zu viele Versuche. Warte eine Minute.",
-        "storage": "Die gespeicherte Anmeldung ließ sich nicht lesen."
+        "storage": "Die gespeicherte Anmeldung ließ sich nicht lesen.",
+        "seat": "Der Zugang deines Teams ist noch nicht wieder aktiv."
       },
       "activate": "Abo aktivieren",
       "recheck": "Erneut prüfen",

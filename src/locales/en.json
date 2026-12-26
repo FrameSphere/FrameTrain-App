@@ -306,7 +306,8 @@
     "issue": {
       "access_expired": {
         "title": "Your access has ended",
-        "text": "Your trial or subscription has ended. Your projects, models and datasets stay on this computer."
+        "text": "Your trial or subscription has ended. Your projects, models and datasets stay on this computer.",
+        "seatText": "Your team's access has ended. Contact the owner of your team. Your projects, models and datasets stay on this computer."
       },
       "offline": {
         "title": "No connection",
@@ -325,14 +326,14 @@
         "title": "Sign-in could not be read",
         "text": "FrameTrain could not read your saved sign-in from the keychain. Allow access and try again."
       },
-      "teamHint": "Using a team seat? Contact the owner of your team.",
       "note": {
         "access_expired": "No active subscription found yet. After payment it can take a moment.",
         "offline": "No internet connection.",
         "server": "FrameTrain is not available right now.",
         "rate_limited": "Too many attempts. Wait {count} minutes.",
         "rate_limited_one": "Too many attempts. Wait one minute.",
-        "storage": "The saved sign-in could not be read."
+        "storage": "The saved sign-in could not be read.",
+        "seat": "Your team's access is not active again yet."
       },
       "activate": "Activate subscription",
       "recheck": "Check again",

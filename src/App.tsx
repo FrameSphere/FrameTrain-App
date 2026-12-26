@@ -55,7 +55,8 @@ interface Issue {
   creds: Credentials | null;
   note?: AccessIssueKind | null;
   retryAfter?: number | null;
-  teamHint?: boolean;
+  /** Business-Platz: statt zur Zahlung an den Team-Inhaber verweisen */
+  seat?: boolean;
 }
 
 /** Text aus main.rs (NO_CONFIG): es wurde noch nie etwas gespeichert. */
@@ -314,11 +315,11 @@ function App() {
       const kind = issueKind(failure);
       if (kind) {
         setIssue(prev => {
-          const next = { creds, retryAfter: failure.retryAfter, teamHint: creds.password !== '' };
+          const next = { creds, retryAfter: failure.retryAfter };
           // Auf dem Abo-Bildschirm bleiben und nur das Ergebnis der Pruefung nennen
           return prev?.kind === 'access_expired'
-            ? { ...prev, ...next, note: kind }
-            : { ...next, kind };
+            ? { ...prev, ...next, note: kind, seat: kind === 'access_expired' ? failure.seat : prev.seat }
+            : { ...next, kind, seat: failure.seat };
         });
         return;
       }
@@ -389,7 +390,7 @@ function App() {
         stopped = true;
         // Nicht bewusst abgemeldet: dem Server keinen Schluessel abmelden
         if (reason === 'no_access') {
-          setIssue({ kind: 'access_expired', creds: null, teamHint: !teamRef.current?.isOwner });
+          setIssue({ kind: 'access_expired', creds: null, seat: !teamRef.current?.isOwner });
           await endSession({ revoke: false, forget: false });
         } else {
           setLogoutNotice(reason);
@@ -498,7 +499,7 @@ function App() {
                   kind={issue.kind}
                   note={issue.note}
                   retryAfter={issue.retryAfter}
-                  teamHint={issue.teamHint}
+                  seat={issue.seat}
                   onRetry={() => (issue.creds ? signInStored(issue.creds) : checkAuth())}
                   onOtherLogin={() => setIssue(null)}
                 />

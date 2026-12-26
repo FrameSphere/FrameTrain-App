@@ -60,10 +60,11 @@ export default function Login({ onLogin, onBrowserApproved, resume = null, notic
       return;
     }
     const failure = parseLoginFailure(err);
-    setExpired(failure.code === 'access_expired');
+    setExpired(failure.code === 'access_expired' && !failure.seat);
     const msg: string =
       failure.code === 'offline' || failure.code === 'server' ? t(`login.browser.errors.${failure.code}`)
       : failure.code === 'rate_limited' ? t('login.browser.errors.rate_limited', { count: minutes(failure.retryAfter) })
+      : failure.code === 'access_expired' && failure.seat ? t('login.issue.access_expired.seatText')
       : failure.message || t('login.errors.loginFailed');
     if (msg.includes('Kein Desktop-Passwort') || msg.includes('desktop-password') || msg.includes('needsDesktopPassword')) {
       setNeedsDesktopPassword(true);
