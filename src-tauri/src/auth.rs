@@ -17,6 +17,8 @@ pub struct ApiKeyValidation {
     pub team: Option<serde_json::Value>,
     /// Name der Person auf einem Business-Platz (sonst None).
     pub member_name: Option<String>,
+    /// Ende des kostenlosen Zugangs (ISO); None = Abo, Team oder aeltere Server-Version.
+    pub free_until: Option<String>,
     /// Neuer Geraeteschluessel, der Key und Passwort ersetzt (Umstellung).
     pub device_key: Option<String>,
 }
@@ -63,6 +65,8 @@ struct CredentialResponse {
     team: Option<serde_json::Value>,
     #[serde(rename = "memberName")]
     member_name: Option<String>,
+    #[serde(rename = "freeUntil")]
+    free_until: Option<String>,
     // Business-Platz: Zustaende, auf die die Anmeldung gezielt reagiert
     #[serde(rename = "needsSeatPassword")]
     needs_seat_password: Option<bool>,
@@ -164,6 +168,7 @@ fn read_validation(status: u16, retry_after: Option<u64>, text: &str) -> Result<
         diagnostics_consent: r.diagnostics_consent,
         team: r.team.filter(|t| !t.is_null()),
         member_name: r.member_name,
+        free_until: r.free_until,
         device_key: r.device_key.filter(|k| is_key_format(k)),
     })
 }

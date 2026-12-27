@@ -9,6 +9,9 @@ import AIAssistantSettingsPanel from './AIAssistantSettingsPanel';
 import { QuickAccessCard } from './hosting/QuickAccessSettings';
 import SetupGame from './SetupGame';
 import { useHostingSettings } from './hosting/useHosting';
+import SetupHelp from './setup/SetupHelp';
+import { causeOfCheck, causeOfError } from './setup/setupCause';
+import { skippedPackages, type SkippedPackage } from './usePackageInstall';
 
 interface PluginInfo {
   id: string;
@@ -91,12 +94,18 @@ interface PreFlightCheck {
   warnings: string[];
 }
 
-const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) => {
+interface FirstLaunchSetupProps {
+  onComplete: () => void;
+  /** Einrichtung spaeter fertigstellen: Sprache, Design und Co. stehen schon fest */
+  resume?: boolean;
+}
+
+const FirstLaunchSetup: React.FC<FirstLaunchSetupProps> = ({ onComplete, resume = false }) => {
   const { currentTheme, setTheme, themes: allThemes } = useTheme();
   const { language, setLanguage, t } = useLanguage();
 
   // Screen 0: Sprachauswahl — kommt vor Python-Check
-  const [languageSelected, setLanguageSelected] = useState(false);
+  const [languageSelected, setLanguageSelected] = useState(resume);
 
   const handleLanguageConfirm = (lang: Language) => {
     setLanguage(lang);
@@ -104,11 +113,11 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
   };
 
   // Screen 0.5: Design-Auswahl — direkt nach der Sprachauswahl
-  const [themeSelected, setThemeSelected] = useState(false);
+  const [themeSelected, setThemeSelected] = useState(resume);
 
   // Screen 0.75: KI-Einstellungen — direkt nach der Design-Auswahl (überspringbar)
-  const [aiSetupDone, setAiSetupDone] = useState(false);
-  const [quickDone, setQuickDone] = useState(false);
+  const [aiSetupDone, setAiSetupDone] = useState(resume);
+  const [quickDone, setQuickDone] = useState(resume);
 
   // Screen 1: Pre-Flight-Check
   const [preFlightDone, setPreFlightDone] = useState(false);
@@ -150,6 +159,8 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
   const [pythonSetupPhase, setPythonSetupPhase] = useState<'checking' | 'installing' | 'complete' | 'error'>('checking');
   const [dependencyStatus, setDependencyStatus] = useState<DependencyStatus[]>([]);
   const [pythonError, setPythonError] = useState<string>('');
+  // Nebenpakete, die sich nicht laden liessen. Kein Hindernis, aber sagen.
+  const [skipped, setSkipped] = useState<SkippedPackage[]>([]);
   
   // Computed values — alle selected Plugins zählen (auch built_in haben Größe)
   const totalSize = Array.from(selectedPlugins)
@@ -284,7 +295,9 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
       }
     });
 
-    const unlistenComplete = await listen('plugin-install-complete', () => {
+    const unlistenComplete = await listen('plugin-install-complete', event => {
+      const left = skippedPackages(event?.payload);
+      if (left.length > 0) { setSkipped(left); return; }
       setInstalling(false);
       onComplete();
     });
@@ -337,15 +350,21 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
     }
   };
   
-  const skipSetup = async () => {
+  // Hier wird nichts mehr installiert: Die Grundpakete sind an dieser Stelle da.
+  // Frueher startete das Ueberspringen eine Installation und scheiterte still,
+  // wenn danach weniger als 6 GB frei waren.
+  const leaveSetup = async (incomplete: boolean) => {
     try {
-      await invoke('install_plugins', { pluginIds: ['text'] });
-      onComplete();
+      await invoke('finish_first_launch', { incomplete });
     } catch (error) {
-      console.error('Skip setup failed:', error);
+      // Nicht gemerkt: dann kommt die Einrichtung beim naechsten Start wieder
+      console.error('Setup state not saved:', error);
     }
+    onComplete();
   };
-  
+  const startAnyway = () => { void leaveSetup(true); };
+  const skipSetup = () => { void leaveSetup(false); };
+
   const getStatusColor = (status: string): string => {
     switch (status) {
       case 'complete': return 'text-green-400';
@@ -412,6 +431,8 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
             currentTheme={currentTheme}
             onContinue={() => setPreFlightDone(true)}
             onRetry={runPreFlight}
+            onStartAnyway={startAnyway}
+            resume={resume}
           />
         )}
 
@@ -424,6 +445,9 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
             currentTheme={currentTheme}
             installProgress={installProgress}
             onRetry={retryPythonSetup}
+            onStartAnyway={startAnyway}
+            resume={resume}
+            check={preFlightResult}
           />
         )}
         
@@ -445,6 +469,8 @@ const FirstLaunchSetup: React.FC<{ onComplete: () => void }> = ({ onComplete }) 
             installError={installError}
             onBackToSelection={() => { setInstalling(false); setInstallError(null); }}
             onSkipSetup={skipSetup}
+            skipped={skipped}
+            check={preFlightResult}
             getCategoryColor={getCategoryColor}
             getStatusColor={getStatusColor}
           />
@@ -461,10 +487,24 @@ interface PreFlightScreenProps {
   currentTheme: any;
   onContinue: () => void;
   onRetry: () => void;
+  onStartAnyway: () => void;
+  resume: boolean;
+}
+
+/** Angaben zum Rechner, die bei einer Meldung helfen. */
+function systemInfo(check: PreFlightCheck | null): Record<string, unknown> {
+  if (!check) return {};
+  return {
+    platform: check.platform,
+    python: check.python_version ?? null,
+    free_gb: Math.round(check.free_gb),
+    gpu: check.gpu_info.gpu_name ?? (check.gpu_info.mps_available ? 'mps' : 'cpu'),
+    cuda: check.gpu_info.cuda_version ?? null,
+  };
 }
 
 const PreFlightScreen: React.FC<PreFlightScreenProps> = ({
-  loading, result, currentTheme, onContinue, onRetry
+  loading, result, currentTheme, onContinue, onRetry, onStartAnyway, resume
 }) => {
   const { t } = useLanguage();
   const hasErrors   = (result?.errors?.length ?? 0) > 0;
@@ -503,8 +543,8 @@ const PreFlightScreen: React.FC<PreFlightScreenProps> = ({
         </div>
       </div>
 
-      <div className="flex-1 flex flex-col items-center justify-center p-8 overflow-y-auto">
-        <div className="w-full max-w-xl">
+      <div className="flex-1 flex flex-col items-center p-8 overflow-y-auto">
+        <div className="w-full max-w-xl my-auto">
 
           {/* Loading */}
           {loading && (
@@ -517,6 +557,17 @@ const PreFlightScreen: React.FC<PreFlightScreenProps> = ({
           {/* Results */}
           {!loading && result && (
             <div className="space-y-3">
+              {/* Erst die Loesung, dann der Befund */}
+              {hasErrors && (
+                <SetupHelp
+                  cause={causeOfCheck(result)}
+                  message={result.errors.join('\n')}
+                  platform={result.platform}
+                  pythonVersion={result.python_version}
+                  step="check"
+                  system={systemInfo(result)}
+                />
+              )}
               <CheckRow
                 label={result.python_found
                   ? t('firstLaunch.preflight.pythonFound', { version: result.python_version ?? '' })
@@ -528,11 +579,14 @@ const PreFlightScreen: React.FC<PreFlightScreenProps> = ({
                   ? t('firstLaunch.preflight.pythonTooOld', { version: result.python_version ?? '' })
                   : undefined}
               />
-              <CheckRow
-                label={result.pip_found ? t('firstLaunch.preflight.pipFound') : t('firstLaunch.preflight.pipMissing')}
-                ok={result.pip_found}
-                detail={!result.pip_found ? t('firstLaunch.preflight.pipHint') : undefined}
-              />
+              {/* Ohne Python fehlt pip immer; das ist kein zweites Problem */}
+              {result.python_found && result.python_version_ok && (
+                <CheckRow
+                  label={result.pip_found ? t('firstLaunch.preflight.pipFound') : t('firstLaunch.preflight.pipMissing')}
+                  ok={result.pip_found}
+                  detail={!result.pip_found ? t('firstLaunch.preflight.pipHint') : undefined}
+                />
+              )}
               <CheckRow
                 label={result.free_gb > 0
                   ? t('firstLaunch.preflight.diskFree', { gb: result.free_gb.toFixed(1) })
@@ -560,18 +614,6 @@ const PreFlightScreen: React.FC<PreFlightScreenProps> = ({
                     : t('firstLaunch.preflight.gpuNoneHint')}
               />
 
-              {/* Errors */}
-              {hasErrors && (
-                <div className="mt-4 p-4 bg-red-500/10 border border-red-500/30 rounded-xl">
-                  <p className="text-red-300 font-semibold mb-2 flex items-center gap-2">
-                    <AlertCircle className="w-4 h-4" /> {t('firstLaunch.preflight.errorsTitle')}
-                  </p>
-                  {result.errors.map((e, i) => (
-                    <p key={i} className="text-red-300 text-sm mt-1">{e}</p>
-                  ))}
-                </div>
-              )}
-
               {/* Warnings */}
               {hasWarnings && (
                 <div className="mt-2 p-4 bg-yellow-500/10 border border-yellow-500/20 rounded-xl">
@@ -585,28 +627,39 @@ const PreFlightScreen: React.FC<PreFlightScreenProps> = ({
         </div>
       </div>
 
-      {/* Footer */}
-      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-black/20">
-        <div className="flex justify-between items-center">
-          <button
-            onClick={onRetry}
-            disabled={loading}
-            className="px-5 py-2.5 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-all border border-white/20 disabled:opacity-40"
-          >
-            {t('firstLaunch.preflight.recheck')}
-          </button>
-          <button
-            onClick={onContinue}
-            disabled={loading || hasErrors}
-            className={`px-8 py-3 rounded-xl font-semibold text-white transition-all flex items-center gap-2 ${
-              loading || hasErrors
-                ? 'bg-gray-600 opacity-40 cursor-not-allowed'
-                : `bg-gradient-to-r ${currentTheme.colors.gradient} hover:opacity-90 shadow-lg`
-            }`}
-          >
-            {t('firstLaunch.preflight.continue')} →
-          </button>
-        </div>
+      {/* Footer: nie eine Sackgasse. Mit Fehlern fuehrt der Weg ueber "Erneut
+          pruefen" oder schon einmal in die App. */}
+      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-white/5">
+        {hasErrors && !loading ? (
+          <div className="flex justify-between items-center gap-6">
+            <p className="text-sm text-gray-400">{t('firstLaunch.help.startAnywayHint')}</p>
+            <div className="flex flex-none gap-3">
+              <button type="button" onClick={onStartAnyway} className="ft-btn ft-btn-ghost ft-setup-btn">
+                {t(resume ? 'firstLaunch.help.later' : 'firstLaunch.help.startAnyway')}
+              </button>
+              <button type="button" onClick={onRetry} className="ft-btn ft-btn-primary ft-setup-btn">
+                {t('firstLaunch.preflight.recheck')}
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex justify-between items-center">
+            <button type="button" onClick={onRetry} disabled={loading} className="ft-btn ft-btn-ghost ft-setup-btn">
+              {t('firstLaunch.preflight.recheck')}
+            </button>
+            <button
+              onClick={onContinue}
+              disabled={loading || hasErrors}
+              className={`px-8 py-3 rounded-xl font-semibold text-white transition-all flex items-center gap-2 ${
+                loading
+                  ? 'bg-gray-600 opacity-40 cursor-not-allowed'
+                  : `bg-gradient-to-r ${currentTheme.colors.gradient} hover:opacity-90 shadow-lg`
+              }`}
+            >
+              {t('firstLaunch.preflight.continue')} →
+            </button>
+          </div>
+        )}
       </div>
     </>
   );
@@ -694,7 +747,7 @@ const LanguageSelectScreen: React.FC<LanguageSelectScreenProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-black/20">
+      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-white/5">
         <div className="flex justify-end">
           <button
             onClick={() => onConfirm(selected)}
@@ -748,7 +801,7 @@ const ThemeSelectScreen: React.FC<ThemeSelectScreenProps> = ({
       </div>
 
       {/* Footer */}
-      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-black/20">
+      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-white/5">
         <div className="flex justify-end">
           <button
             onClick={onContinue}
@@ -796,7 +849,7 @@ const AISetupScreen: React.FC<AISetupScreenProps> = ({ currentTheme, onContinue,
       </div>
 
       {/* Footer */}
-      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-black/20">
+      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-white/5">
         <div className="flex justify-between items-center">
           <button
             onClick={onSkip}
@@ -843,7 +896,7 @@ const QuickAccessScreen: React.FC<{ currentTheme: Theme; onContinue: () => void 
           <p className="text-xs text-gray-500">{t('firstLaunch.quick.later')}</p>
         </div>
       </div>
-      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-black/20">
+      <div className="flex-shrink-0 p-6 border-t border-white/10 bg-white/5">
         <div className="flex justify-end items-center">
           <button
             onClick={onContinue}
@@ -904,6 +957,9 @@ interface PythonSetupScreenProps {
   currentTheme: any;
   installProgress: Map<string, InstallProgress>;
   onRetry: () => void;
+  onStartAnyway: () => void;
+  resume: boolean;
+  check: PreFlightCheck | null;
 }
 
 const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
@@ -912,7 +968,10 @@ const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
   error,
   currentTheme,
   installProgress,
-  onRetry
+  onRetry,
+  onStartAnyway,
+  resume,
+  check
 }) => {
   // Das Backend meldet den Gesamtfortschritt der Dependency-Installation unter
   // der Plugin-ID "system" (echter, schrittbasierter Prozentwert + Live-Text aus
@@ -1003,31 +1062,24 @@ const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
           
           {phase === 'error' && (
             <>
-              <div className="text-center mb-8">
-                <AlertCircle className="w-16 h-16 text-red-400 mx-auto mb-4" />
-                <h2 className="text-2xl font-bold text-white mb-2">{t('firstLaunch.python.errorTitle')}</h2>
-                <p className="text-gray-400">{t('firstLaunch.python.errorSubtitle')}</p>
+              <h2 className="text-2xl font-bold text-white mb-5">{t('firstLaunch.python.errorTitle')}</h2>
+              <SetupHelp
+                cause={causeOfError(error)}
+                message={error}
+                platform={check?.platform}
+                pythonVersion={check?.python_version}
+                step="base"
+                system={systemInfo(check)}
+              />
+              <div className="flex flex-wrap gap-3 mt-7">
+                <button type="button" onClick={onRetry} className="ft-btn ft-btn-primary ft-setup-btn">
+                  {t('firstLaunch.plugins.retry')}
+                </button>
+                <button type="button" onClick={onStartAnyway} className="ft-btn ft-btn-ghost ft-setup-btn">
+                  {t(resume ? 'firstLaunch.help.later' : 'firstLaunch.help.startAnyway')}
+                </button>
               </div>
-              
-              <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 mb-8">
-                <p className="text-red-300 text-sm whitespace-pre-wrap font-mono">{error}</p>
-              </div>
-              
-              <div className="bg-blue-500/10 border border-blue-500/30 rounded-xl p-4 mb-6">
-                <h3 className="text-blue-300 font-semibold mb-2">{t('firstLaunch.python.nextSteps')}</h3>
-                <ul className="text-blue-300 text-sm space-y-1 list-disc list-inside">
-                  <li>{t('firstLaunch.python.step1')}</li>
-                  <li>{t('firstLaunch.python.step2')}</li>
-                  <li>{t('firstLaunch.python.step3')}</li>
-                </ul>
-              </div>
-              
-              <button
-                onClick={onRetry}
-                className="w-full px-6 py-3 bg-gradient-to-r from-[var(--ft-accent)] to-[var(--ft-accent)] text-white rounded-xl transition-all font-semibold"
-              >
-                {t('firstLaunch.plugins.retry')}
-              </button>
+              <p className="mt-3 text-sm text-gray-400">{t('firstLaunch.help.startAnywayHint')}</p>
             </>
           )}
         </div>
@@ -1053,6 +1105,8 @@ interface PluginSelectionScreenProps {
   installError: string | null;
   onBackToSelection: () => void;
   onSkipSetup: () => void;
+  skipped: SkippedPackage[];
+  check: PreFlightCheck | null;
   getCategoryColor: (category: string) => string;
   getStatusColor: (status: string) => string;
 }
@@ -1073,6 +1127,8 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
   installError,
   onBackToSelection,
   onSkipSetup,
+  skipped,
+  check,
   getCategoryColor,
   getStatusColor
 }) => {
@@ -1092,7 +1148,20 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
         </div>
       </div>
       
-      {!installing ? (
+      {installing && skipped.length > 0 ? (
+        <div className="flex-1 flex flex-col items-center px-8 py-6 overflow-y-auto">
+          <div className="w-full max-w-xl my-auto text-center" role="status">
+            <Check className="w-12 h-12 mx-auto mb-4 text-green-400" aria-hidden="true" />
+            <h2 className="text-2xl font-bold text-white mb-3">{t('firstLaunch.skipped.title')}</h2>
+            <p className="text-gray-300 leading-relaxed mb-7">
+              {t('firstLaunch.skipped.text', { list: skipped.map(p => p.package).join(', ') })}
+            </p>
+            <button type="button" autoFocus onClick={onSkipSetup} className="ft-btn ft-btn-primary ft-setup-btn">
+              {t('firstLaunch.skipped.start')}
+            </button>
+          </div>
+        </div>
+      ) : !installing ? (
         <>
           {/* Plugin List - Scrollable */}
           <div className="flex-1 overflow-y-auto p-6">
@@ -1207,7 +1276,7 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
           </div>
           
           {/* Footer with Summary and Actions */}
-          <div className="flex-shrink-0 p-6 border-t border-white/10 bg-black/20">
+          <div className="flex-shrink-0 p-6 border-t border-white/10 bg-white/5">
             <div className="flex items-center justify-between mb-4">
               <div className="flex gap-8">
                 <div>
@@ -1264,25 +1333,28 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
           <div className="w-full max-w-3xl mx-auto">
             {/* Header */}
             {installError ? (
-              <div className="text-center mb-8" role="alert">
-                <AlertCircle className="w-16 h-16 text-red-400 mx-auto mb-4" />
-                <h2 className="text-2xl font-bold text-white mb-2">{t('firstLaunch.plugins.failedTitle')}</h2>
-                <p className="text-gray-300">{t('firstLaunch.plugins.failedDesc')}</p>
-                <p className="mt-4 p-4 rounded-xl bg-red-500/10 border border-red-500/30 text-red-300 text-sm text-left break-words">{installError}</p>
-                <div className="flex justify-center gap-3 mt-6">
-                  <button
-                    onClick={onBackToSelection}
-                    className="px-6 py-3 bg-white/10 hover:bg-white/20 text-white rounded-xl transition-all border border-white/20"
-                  >
-                    {t('firstLaunch.plugins.backToSelection')}
-                  </button>
-                  <button
-                    onClick={onStartInstallation}
-                    className={`px-6 py-3 rounded-xl font-semibold text-white bg-gradient-to-r ${currentTheme.colors.gradient} hover:opacity-90 transition-all`}
-                  >
+              <div className="mb-8">
+                <h2 className="text-2xl font-bold text-white mb-5">{t('firstLaunch.plugins.failedTitle')}</h2>
+                <SetupHelp
+                  cause={causeOfError(installError)}
+                  message={installError}
+                  platform={check?.platform}
+                  pythonVersion={check?.python_version}
+                  step="groups"
+                  system={systemInfo(check)}
+                />
+                <div className="flex flex-wrap gap-3 mt-7">
+                  <button type="button" onClick={onStartInstallation} className="ft-btn ft-btn-primary ft-setup-btn">
                     {t('firstLaunch.plugins.retry')}
                   </button>
+                  <button type="button" onClick={onBackToSelection} className="ft-btn ft-btn-ghost ft-setup-btn">
+                    {t('firstLaunch.plugins.backToSelection')}
+                  </button>
+                  <button type="button" onClick={onSkipSetup} className="ft-btn ft-btn-ghost ft-setup-btn">
+                    {t('firstLaunch.help.startAnyway')}
+                  </button>
                 </div>
+                <p className="mt-3 text-sm text-gray-400">{t('firstLaunch.help.startAnywayGroups')}</p>
               </div>
             ) : (
               <InstallHeading title={t('firstLaunch.plugins.installing')} text={`${t('firstLaunch.plugins.installingDesc')} ${t('firstLaunch.plugins.estimatedTime')}`} />

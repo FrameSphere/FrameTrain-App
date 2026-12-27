@@ -21,6 +21,8 @@ import StudioPanel from './studio/StudioPanel';
 import HostingPanel from './hosting/HostingPanel';
 import ApplicationsPanel from './applications/ApplicationsPanel';
 import TeamPanel from './team/TeamPanel';
+import SetupIncompleteBar from './setup/SetupIncompleteBar';
+import AccessReminder from '../access/AccessReminder';
 import type { TeamInfo } from '../team/team';
 import { listen } from '@tauri-apps/api/event';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -34,16 +36,20 @@ interface UserData {
   email: string;
   team: TeamInfo | null;
   memberName: string | null;
+  /** Ende des kostenlosen Zugangs; null = Abo oder Team */
+  freeUntil: string | null;
 }
 
 interface DashboardProps {
   userData: UserData;
   onLogout: () => void;
+  onFinishSetup: () => void;
+  onSubscribe: () => void;
 }
 
 type View = 'home' | 'models' | 'training' | 'dataset' | 'analysis' | 'tests' | 'versions' | 'settings' | 'laboratory' | 'synapse' | 'studio' | 'hosting' | 'applications' | 'team';
 
-export default function Dashboard({ userData, onLogout }: DashboardProps) {
+export default function Dashboard({ userData, onLogout, onFinishSetup, onSubscribe }: DashboardProps) {
   const [currentView, setCurrentView] = useState<View>('home');
   const [initialAnalysisVersionId, setInitialAnalysisVersionId] = useState<string | null>(null);
 
@@ -60,7 +66,12 @@ export default function Dashboard({ userData, onLogout }: DashboardProps) {
   const renderView = () => {
     switch (currentView) {
       case 'home':
-        return <HomePanel userId={userData.userId} />;
+        return (
+          <>
+            <AccessReminder userId={userData.userId} freeUntil={userData.freeUntil} onSubscribe={onSubscribe} />
+            <HomePanel userId={userData.userId} />
+          </>
+        );
       case 'models':
         return <ModelManager userId={userData.userId} userEmail={userData.email} />;
       case 'training':
@@ -153,10 +164,15 @@ export default function Dashboard({ userData, onLogout }: DashboardProps) {
         userEmail={userData.email}
         memberName={userData.memberName}
         team={userData.team}
+        freeUntil={userData.freeUntil}
+        onSubscribe={onSubscribe}
         onLogout={onLogout}
       />
       
       <main className={`ft-sheet relative flex-1 min-w-0 rounded-[12px] ${fullBleed ? `overflow-hidden flex flex-col ${IS_MAC && currentView === 'synapse' ? 'pt-5' : ''}` : 'overflow-auto'}`}>
+        <div className={fullBleed ? 'flex-none' : 'max-w-7xl mx-auto px-8 [&>*]:mt-5'}>
+          <SetupIncompleteBar onFinish={onFinishSetup} />
+        </div>
         <div className={fullBleed ? 'flex-1 min-h-0' : 'max-w-7xl mx-auto px-8 pt-7 pb-28'}>
           {renderView()}
         </div>

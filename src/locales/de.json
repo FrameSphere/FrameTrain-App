@@ -932,6 +932,53 @@
           "5": "Sieht ganz anders aus als auf dem Foto."
         }
       }
+    },
+    "help": {
+      "python": {
+        "title": "Python fehlt oder ist zu alt",
+        "mac": "FrameTrain trainiert mit Python 3.10 bis 3.13. Lade das Installationsprogramm, öffne es und klicke es durch. Danach geht es hier weiter.",
+        "windows": "FrameTrain trainiert mit Python 3.10 bis 3.13. Lade das Installationsprogramm, setze den Haken bei „Add python.exe to PATH“ und klicke es durch. Danach geht es hier weiter.",
+        "linux": "FrameTrain trainiert mit Python 3.10 bis 3.13. Führe diesen Befehl im Terminal aus (Ubuntu und Debian). Danach geht es hier weiter."
+      },
+      "venv": {
+        "title": "Deinem Python fehlt ein Baustein",
+        "mac": "Diesem Python fehlt das Modul venv. Am einfachsten installierst du Python 3.12 daneben. Danach geht es hier weiter.",
+        "windows": "Diesem Python fehlt das Modul venv. Am einfachsten installierst du Python 3.12 daneben. Danach geht es hier weiter.",
+        "linux": "Es fehlt das Modul venv. Führe diesen Befehl im Terminal aus (Ubuntu und Debian). Danach geht es hier weiter."
+      },
+      "disk": {
+        "title": "Zu wenig freier Speicher",
+        "text": "Die Pakete brauchen mindestens 6 GB, mit Modellen eher 10 bis 15 GB. Schaffe Platz und versuche es dann erneut."
+      },
+      "offline": {
+        "title": "Keine Verbindung zum Paketserver",
+        "text": "Prüfe dein Internet. In Firmennetzen oder mit VPN sind pypi.org und files.pythonhosted.org manchmal gesperrt. Was schon geladen ist, bleibt erhalten."
+      },
+      "blocked": {
+        "title": "Dein Rechner hat den Zugriff verweigert",
+        "text": "Oft prüft ein Virenscanner gerade die neuen Dateien. Warte kurz und versuche es erneut. Hilft das nicht, starte den Rechner neu."
+      },
+      "other": {
+        "title": "Ein Paket ließ sich nicht installieren",
+        "text": "Versuche es noch einmal, oft klappt es im zweiten Anlauf. Was schon geladen ist, bleibt erhalten."
+      },
+      "downloadPython": "Python 3.12 herunterladen",
+      "copy": "Kopieren",
+      "copied": "Kopiert",
+      "details": "Technische Meldung",
+      "report": "Problem melden",
+      "reportSending": "Wird gesendet…",
+      "reportSent": "Danke, deine Meldung ist angekommen.",
+      "reportFailed": "Die Meldung ging nicht raus. Prüfe dein Internet.",
+      "startAnyway": "Trotzdem starten",
+      "startAnywayHint": "Du kannst dich schon anmelden und umsehen. Trainieren geht, sobald die Einrichtung fertig ist.",
+      "startAnywayGroups": "Die App ist startklar. Was hier fehlt, bietet sie dir an, sobald du es brauchst.",
+      "later": "Später"
+    },
+    "skipped": {
+      "title": "Fertig, bis auf Kleinigkeiten",
+      "text": "Das ließ sich nicht laden: {list}. Trainieren kannst du trotzdem. Die App bietet dir die fehlenden Pakete an, sobald eine Aufgabe sie braucht.",
+      "start": "FrameTrain starten"
     }
   },
   "aiCoach": {
@@ -6004,5 +6051,33 @@
     "problem_keypoints": "Keypoint-Datasets (Pose) lassen sich nicht augmentieren: Beim Spiegeln müssten linke und rechte Punkte getauscht werden.",
     "problem_no_images": "Im Dataset liegen keine Bilder (JPG, PNG, BMP, WebP).",
     "problem_not_split": "Das Dataset ist nicht in train/val/test aufgeteilt. Erst aufteilen, sonst landen Kopien auch in der Validierung, und sie misst nur noch Wiedererkennen."
+  },
+  "setupIncomplete": {
+    "title": "Einrichtung unvollständig.",
+    "text": "Umsehen geht schon, zum Trainieren fehlen noch Pakete.",
+    "finish": "Jetzt fertigstellen"
+  },
+  "access": {
+    "label": "Dein Zugang",
+    "left": {
+      "today": "Dein kostenloser Zugang endet heute.",
+      "days": "Dein kostenloser Zugang endet in {count} Tagen.",
+      "tomorrow": "Dein kostenloser Zugang endet morgen."
+    },
+    "sidebar": {
+      "today": "Kostenlos bis heute",
+      "days": "Kostenlos: noch {count} Tage",
+      "tomorrow": "Kostenlos bis morgen"
+    },
+    "sidebarAction": "Abo",
+    "ending": {
+      "text": "Schließ jetzt ein Abo ab, um ohne Pause weiterzuarbeiten. Bezahlt wird erst danach."
+    },
+    "firstModel": {
+      "title": "Dein erstes Modell ist fertig!",
+      "text": "Mit einem Abo trainierst du nach der kostenlosen Zeit einfach weiter. Bezahlt wird erst danach."
+    },
+    "subscribe": "Abo ansehen",
+    "close": "Hinweis schließen"
   }
 }

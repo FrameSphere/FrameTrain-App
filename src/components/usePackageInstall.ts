@@ -19,6 +19,13 @@ export interface InstallProgressEvent {
 
 export interface MissingPackage { package: string; installed: boolean; version?: string | null }
 
+/** Nebenpaket, das sich nicht laden liess; die Installation lief trotzdem zu Ende. */
+export interface SkippedPackage { package: string; error: string }
+
+export function skippedPackages(payload: unknown): SkippedPackage[] {
+  return Array.isArray(payload) ? payload.filter(p => typeof p?.package === 'string') : [];
+}
+
 export interface BrokenPackage { package: string; error: string }
 
 export interface TaskPackageStatus {
@@ -72,8 +79,10 @@ export function usePackageInstall(onDone?: () => void) {
           setRunning(false);
         }
       });
-      offC = await listen('plugin-install-complete', () => {
+      offC = await listen<SkippedPackage[] | null>('plugin-install-complete', e => {
         if (!alive) return;
+        const skipped = skippedPackages(e?.payload);
+        if (skipped.length > 0) setError(skipped.map(p => `${p.package}: ${p.error}`).join(' | '));
         setRunning(false);
         setProgress(null);
         doneRef.current?.();

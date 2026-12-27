@@ -932,6 +932,53 @@
           "5": "Looks nothing like the photo."
         }
       }
+    },
+    "help": {
+      "python": {
+        "title": "Python is missing or too old",
+        "mac": "FrameTrain trains with Python 3.10 to 3.13. Download the installer, open it and click through. Then continue here.",
+        "windows": "FrameTrain trains with Python 3.10 to 3.13. Download the installer, tick “Add python.exe to PATH” and click through. Then continue here.",
+        "linux": "FrameTrain trains with Python 3.10 to 3.13. Run this command in the terminal (Ubuntu and Debian). Then continue here."
+      },
+      "venv": {
+        "title": "Your Python is missing a component",
+        "mac": "This Python lacks the venv module. The easiest fix is to install Python 3.12 alongside it. Then continue here.",
+        "windows": "This Python lacks the venv module. The easiest fix is to install Python 3.12 alongside it. Then continue here.",
+        "linux": "The venv module is missing. Run this command in the terminal (Ubuntu and Debian). Then continue here."
+      },
+      "disk": {
+        "title": "Not enough free space",
+        "text": "The packages need at least 6 GB, with models more like 10 to 15 GB. Free up some space, then try again."
+      },
+      "offline": {
+        "title": "No connection to the package server",
+        "text": "Check your internet. Company networks and VPNs sometimes block pypi.org and files.pythonhosted.org. Anything already downloaded is kept."
+      },
+      "blocked": {
+        "title": "Your computer denied access",
+        "text": "Often a virus scanner is still checking the new files. Wait a moment and try again. If that doesn't help, restart your computer."
+      },
+      "other": {
+        "title": "A package could not be installed",
+        "text": "Try again, it often works the second time. Anything already downloaded is kept."
+      },
+      "downloadPython": "Download Python 3.12",
+      "copy": "Copy",
+      "copied": "Copied",
+      "details": "Technical message",
+      "report": "Report a problem",
+      "reportSending": "Sending…",
+      "reportSent": "Thanks, we received your report.",
+      "reportFailed": "The report was not sent. Check your internet.",
+      "startAnyway": "Start anyway",
+      "startAnywayHint": "You can already sign in and look around. Training works once setup is finished.",
+      "startAnywayGroups": "The app is ready to use. It will offer what is missing here as soon as you need it.",
+      "later": "Later"
+    },
+    "skipped": {
+      "title": "Done, except for a few extras",
+      "text": "These could not be downloaded: {list}. You can still train. The app will offer the missing packages as soon as a task needs them.",
+      "start": "Start FrameTrain"
     }
   },
   "aiCoach": {
@@ -6022,5 +6069,33 @@
     "problem_keypoints": "Keypoint datasets (pose) can't be augmented: flipping would have to swap left and right points.",
     "problem_no_images": "The dataset contains no images (JPG, PNG, BMP, WebP).",
     "problem_not_split": "The dataset isn't split into train/val/test. Split it first, otherwise copies also end up in validation, which then only measures recognition."
+  },
+  "setupIncomplete": {
+    "title": "Setup is not finished.",
+    "text": "You can look around, but training still needs some packages.",
+    "finish": "Finish now"
+  },
+  "access": {
+    "label": "Your access",
+    "left": {
+      "today": "Your free access ends today.",
+      "days": "Your free access ends in {count} days.",
+      "tomorrow": "Your free access ends tomorrow."
+    },
+    "sidebar": {
+      "today": "Free until today",
+      "days": "Free: {count} days left",
+      "tomorrow": "Free until tomorrow"
+    },
+    "sidebarAction": "Subscribe",
+    "ending": {
+      "text": "Subscribe now to keep working without a break. You only pay afterwards."
+    },
+    "firstModel": {
+      "title": "Your first model is ready!",
+      "text": "With a subscription you simply keep training after your free time. You only pay afterwards."
+    },
+    "subscribe": "View subscription",
+    "close": "Close this notice"
   }
 }

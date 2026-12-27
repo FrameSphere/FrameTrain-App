@@ -14,6 +14,7 @@ pub struct UserSession {
     pub diagnostics_consent: Option<bool>,
     pub team: Option<serde_json::Value>,
     pub member_name: Option<String>,
+    pub free_until: Option<String>,
     /// Schluessel, mit dem die App weiterarbeitet (nach der Umstellung ein neuer)
     pub api_key: String,
     /// true = Geraeteschluessel ohne Passwort
@@ -81,6 +82,7 @@ pub async fn login_user(
         diagnostics_consent: validation.diagnostics_consent,
         team: validation.team,
         member_name: validation.member_name,
+        free_until: validation.free_until,
         device_key: password.is_empty(),
         api_key,
     })

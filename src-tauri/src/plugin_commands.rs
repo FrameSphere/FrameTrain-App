@@ -397,13 +397,16 @@ fn settings_path() -> Result<PathBuf, String> {
         })
 }
 
-fn mark_first_launch_complete() -> Result<(), String> {
+/// Erststart abschliessen. `incomplete`: die Grundpakete fehlen noch, die App
+/// erinnert daran (setup_incomplete); None laesst den Vermerk, wie er ist.
+fn mark_first_launch_complete(incomplete: Option<bool>) -> Result<(), String> {
     let path = settings_path()?;
     let mut settings = if path.exists() {
         let json = std::fs::read_to_string(&path).unwrap_or_else(|_| "{}".to_string());
         serde_json::from_str(&json).unwrap_or_else(|_| serde_json::json!({}))
     } else { serde_json::json!({}) };
     settings["first_launch_completed"] = serde_json::json!(true);
+    if let Some(v) = incomplete { settings["setup_incomplete"] = serde_json::json!(v); }
     std::fs::create_dir_all(path.parent().unwrap()).map_err(|e| format!("mkdir: {}", e))?;
     std::fs::write(&path, serde_json::to_string_pretty(&settings).unwrap()).map_err(|e| format!("write: {}", e))?;
     println!("[Deps] First launch als abgeschlossen markiert");
@@ -913,12 +916,27 @@ pub async fn check_first_launch() -> Result<bool, String> {
     Ok(!completed)
 }
 
+/// Einrichtung ohne (weitere) Installation verlassen und die App oeffnen.
+#[tauri::command]
+pub async fn finish_first_launch(incomplete: bool) -> Result<(), String> {
+    mark_first_launch_complete(Some(incomplete))
+}
+
+/// Wurde die Einrichtung verlassen, bevor die Grundpakete da waren?
+#[tauri::command]
+pub async fn is_setup_incomplete() -> bool {
+    settings_path().ok()
+        .and_then(|p| std::fs::read_to_string(p).ok())
+        .and_then(|j| serde_json::from_str::<serde_json::Value>(&j).ok())
+        .map_or(false, |v| v["setup_incomplete"].as_bool().unwrap_or(false))
+}
+
 #[tauri::command]
 pub async fn install_plugins(_app_handle: AppHandle, plugin_ids: Vec<String>, window: Window) -> Result<(), String> {
     let report: Reporter = std::sync::Arc::new(move |event: InstallEvent| {
         let _ = match event {
             InstallEvent::Progress(p) => window.emit("plugin-install-progress", p),
-            InstallEvent::Complete => window.emit("plugin-install-complete", ()),
+            InstallEvent::Complete(skipped) => window.emit("plugin-install-complete", skipped),
         };
     });
     // --- Schritt 0: Pre-Flight inline ---
@@ -937,7 +955,29 @@ pub async fn install_plugins(_app_handle: AppHandle, plugin_ids: Vec<String>, wi
 
 pub enum InstallEvent {
     Progress(PluginInstallProgress),
-    Complete,
+    /// Fertig; die Liste nennt Nebenpakete, die sich nicht laden liessen.
+    Complete(Vec<SkippedPackage>),
+}
+
+/// Ein Nebenpaket, ohne das die App trotzdem trainieren kann. Sie bietet es an,
+/// sobald eine Aufgabe es braucht (check_task_packages).
+#[derive(Debug, Serialize, Clone)]
+pub struct SkippedPackage {
+    pub package: String,
+    pub error: String,
+}
+
+/// Ohne diese Pakete (und PyTorch) laesst sich nichts trainieren. Nur sie
+/// duerfen die Einrichtung anhalten.
+const ESSENTIAL_PACKAGES: [&str; 8] = ["numpy", "pandas", "pyarrow", "transformers", "datasets",
+                                       "huggingface_hub", "scikit-learn", "accelerate"];
+
+/// Ursachen, an denen auch jedes weitere Paket scheitert. Dann lieber anhalten,
+/// als ein Paket nach dem anderen vergeblich zu versuchen.
+fn affects_all_packages(error: &str) -> bool {
+    let e = error.to_lowercase();
+    error == NO_CONNECTION
+        || ["no space left", "errno 28", "not enough space", "disk full"].iter().any(|m| e.contains(m))
 }
 
 impl InstallEvent {
@@ -952,7 +992,8 @@ impl InstallEvent {
 pub type Reporter = std::sync::Arc<dyn Fn(InstallEvent) + Send + Sync>;
 
 /// Installiert die Paketgruppen. Den Pre-Flight-Check macht der Aufrufer.
-pub fn install_blocking(plugin_ids: Vec<String>, gpu_info: &GpuInfo, report: &Reporter) -> Result<(), String> {
+/// Ergebnis: Nebenpakete, die sich nicht laden liessen.
+pub fn install_blocking(plugin_ids: Vec<String>, gpu_info: &GpuInfo, report: &Reporter) -> Result<Vec<SkippedPackage>, String> {
     let t0 = Instant::now();
     let fail = |msg: String, pct: i32| {
         report(InstallEvent::system("failed", msg.clone(), Some(pct)));
@@ -975,7 +1016,8 @@ pub fn install_blocking(plugin_ids: Vec<String>, gpu_info: &GpuInfo, report: &Re
     ];
     // Eine neue Umgebung bekommt immer die Grundausstattung: wer nur eine
     // Zusatzgruppe anfordert, stuende sonst danach ohne den Rest da.
-    if new_env || plugin_ids.iter().any(|id| id == "seq_classification") || plugin_ids.is_empty() {
+    let with_base = new_env || plugin_ids.iter().any(|id| id == "seq_classification") || plugin_ids.is_empty();
+    if with_base {
         packages.extend([
             ("transformers",    "Transformers"),
             ("datasets",        "HuggingFace Datasets"),
@@ -1032,6 +1074,8 @@ pub fn install_blocking(plugin_ids: Vec<String>, gpu_info: &GpuInfo, report: &Re
     // mehrfach in der Liste und wurde mehrfach installiert.
     let mut seen = std::collections::HashSet::new();
     packages.retain(|(p, _)| seen.insert(*p));
+    // Unverzichtbares zuerst: danach ist die App benutzbar, egal was noch kommt.
+    packages.sort_by_key(|(p, _)| !ESSENTIAL_PACKAGES.contains(p));
 
     // Torch-Args nach GPU-Typ
     let torch_args = torch_install_args(gpu_info);
@@ -1135,8 +1179,22 @@ pub fn install_blocking(plugin_ids: Vec<String>, gpu_info: &GpuInfo, report: &Re
     step += 1;
 
     // --- Schritt 4: Rest-Pakete ---
+    // Ab dem ersten Nebenpaket ist alles Unverzichtbare da: Umgebung freigeben,
+    // damit ein spaeterer Abbruch die App nicht ohne Python dastehen laesst.
+    let essentials_done = || -> Result<(), String> {
+        if crate::python_env::is_managed(&python) { crate::python_env::mark_env_ready()?; }
+        let _ = mark_first_launch_complete(if with_base { Some(false) } else { None });
+        Ok(())
+    };
+    let mut released = false;
+    let mut skipped: Vec<SkippedPackage> = Vec::new();
     for (package, description) in &packages {
         let current_pct = pct(step);
+        let essential = ESSENTIAL_PACKAGES.contains(package);
+        if !essential && !released {
+            essentials_done().map_err(|e| fail(e, current_pct))?;
+            released = true;
+        }
 
         // Skip wenn schon installiert
         let already = check_package_installed(&python, package);
@@ -1164,8 +1222,16 @@ pub fn install_blocking(plugin_ids: Vec<String>, gpu_info: &GpuInfo, report: &Re
             "install".to_string(), "--progress-bar".to_string(), "off".to_string(),
             install_spec.to_string()];
 
-        run_pip_with_retry(&python, &pip_args, report, 2)
-            .map_err(|e| fail(install_failed(package, &e), current_pct))?;
+        if let Err(e) = run_pip_with_retry(&python, &pip_args, report, if essential { 2 } else { 1 }) {
+            if essential || affects_all_packages(&e) {
+                return Err(fail(install_failed(package, &e), current_pct));
+            }
+            println!("[Deps] {} uebersprungen: {}", package, e);
+            emit_progress(&format!("{} übersprungen", description), "package_complete", current_pct);
+            skipped.push(SkippedPackage { package: package.to_string(), error: e });
+            step += 1;
+            continue;
+        }
 
         emit_progress(&format!("{} installiert ✓", description),
             "package_complete",
@@ -1176,16 +1242,13 @@ pub fn install_blocking(plugin_ids: Vec<String>, gpu_info: &GpuInfo, report: &Re
 
     // --- Abschluss ---
     let secs = t0.elapsed().as_secs();
-    if crate::python_env::is_managed(&python) {
-        crate::python_env::mark_env_ready().map_err(|e| fail(e, 99))?;
-    }
-    let _ = mark_first_launch_complete();
+    if !released { essentials_done().map_err(|e| fail(e, 99))?; }
     emit_progress(&format!("Alle Dependencies installiert! ({}m {}s)", secs / 60, secs % 60),
         "complete",
         100,
     );
-    report(InstallEvent::Complete);
-    Ok(())
+    report(InstallEvent::Complete(skipped.clone()));
+    Ok(skipped)
 }
 
 /// Laesst sich nach der Installation wirklich alles importieren, was die
@@ -1227,12 +1290,14 @@ fn install_failed(what: &str, pip_error: &str) -> String {
     format!("{} konnte nicht installiert werden: {}", what, pip_error)
 }
 
+const NO_CONNECTION: &str = "Keine Verbindung zum Paketserver. Prüfe die Internetverbindung und versuche es erneut.";
+
 /// Kern einer pip-Fehlerausgabe: die ERROR-Zeilen, sonst die letzten Zeilen.
 fn pip_error_summary(stderr: &str) -> String {
     // Ohne Netz meldet pip nur "No matching distribution found"; der wahre Grund
     // steht in den Warnungen davor.
     if ["connection broken by", "Connection error", "ConnectionError", "ReadTimeoutError"].iter().any(|m| stderr.contains(m)) {
-        return "Keine Verbindung zum Paketserver. Prüfe die Internetverbindung und versuche es erneut.".to_string();
+        return NO_CONNECTION.to_string();
     }
     let lines: Vec<&str> = stderr.lines().map(str::trim).filter(|l| !l.is_empty()).collect();
     let errors: Vec<&str> = lines.iter().copied().filter(|l| l.to_lowercase().starts_with("error:")).collect();
@@ -1745,6 +1810,13 @@ mod gpu_tests {
         assert_eq!(index(Some("11.8"), "7.5\n"), "cu118");
         assert_eq!(index(Some("13.0"), "6.1\n8.9\n"), "cu130");      // zwei Karten
         assert_eq!(index(None, "Field \"compute_cap\" is not a valid field"), "cu126");
+    }
+
+    #[test]
+    fn nur_allgemeine_ursachen_halten_nebenpakete_an() {
+        assert!(affects_all_packages(&pip_error_summary("WARNING: Retrying after connection broken by 'x'\nERROR: No matching distribution found for jiwer")));
+        assert!(affects_all_packages("ERROR: Could not install packages due to an OSError: [Errno 28] No space left on device"));
+        assert!(!affects_all_packages("ERROR: Failed building wheel for sacrebleu"));
     }
 
     #[test]

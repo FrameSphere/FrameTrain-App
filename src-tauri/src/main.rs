@@ -390,6 +390,8 @@ fn main() {
             plugin_commands::get_available_plugins,
             plugin_commands::check_dependency_status,
             plugin_commands::check_first_launch,
+            plugin_commands::finish_first_launch,
+            plugin_commands::is_setup_incomplete,
             plugin_commands::install_plugins,
             plugin_commands::check_task_packages,
             plugin_commands::repair_python_package,

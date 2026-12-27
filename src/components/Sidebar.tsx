@@ -20,6 +20,7 @@ import { useLanguage } from '../contexts/LanguageContext';
 import { navShortcut } from '../ui/appShortcuts';
 import { useTrainingContext } from '../contexts/TrainingContext';
 import BrandMark from './ui/BrandMark';
+import { daysLeft, daysText } from '../access/freeAccess';
 
 interface SidebarProps {
   currentView: string;
@@ -28,6 +29,8 @@ interface SidebarProps {
   /** Business: Name der Person auf dem Platz, sonst null */
   memberName?: string | null;
   team?: TeamInfo | null;
+  freeUntil?: string | null;
+  onSubscribe?: () => void;
   onLogout: () => void;
 }
 
@@ -36,7 +39,7 @@ export const IS_MAC = typeof navigator !== 'undefined' && /Mac/i.test(navigator.
 
 interface NavItem { id: string; label: string; icon: LucideIcon; beta?: boolean }
 
-export default function Sidebar({ currentView, onViewChange, userEmail, memberName = null, team = null, onLogout }: SidebarProps) {
+export default function Sidebar({ currentView, onViewChange, userEmail, memberName = null, team = null, freeUntil = null, onSubscribe, onLogout }: SidebarProps) {
   const { t } = useLanguage();
   const { state: training } = useTrainingContext();
 
@@ -73,6 +76,7 @@ export default function Sidebar({ currentView, onViewChange, userEmail, memberNa
   // Business: Team-Seite nur fuer Konten in einem Team, oben bei Start/Modellen
   if (team) groups[0].items.push({ id: 'team', label: t('sidebar.nav.team'), icon: Users });
 
+  const freeDays = daysLeft(freeUntil);
   const accountName = memberName || userEmail;
   const initial = (accountName.trim()[0] ?? '?').toUpperCase();
 
@@ -117,6 +121,13 @@ export default function Sidebar({ currentView, onViewChange, userEmail, memberNa
           </div>
         ))}
       </nav>
+
+      {freeDays !== null && (
+        <button type="button" className="ft-access" onClick={onSubscribe}>
+          <span>{daysText(t, freeDays, 'sidebar')}</span>
+          <span>{t('access.sidebarAction')}</span>
+        </button>
+      )}
 
       {/* Fuss: Konto, Einstellungen, Abmelden */}
       <div className="flex items-center gap-2 px-3 py-3 border-t" style={{ borderColor: 'var(--ft-line)' }}>

@@ -22,7 +22,8 @@ import { setMcpUser, startMcpBridge } from './mcp/bridge';
 import { setCurrentUser } from './utils/currentUser';
 import { runAutoShare } from './team/teamApi';
 import { isTeamInfo, parseSeatLoginError, seatEnded, TEAM_HEARTBEAT_MS, type SeatEndReason, type TeamInfo, type TeamStatus } from './team/team';
-import { accessIsGone, issueKind, parseLoginFailure, type AccessIssueKind } from './auth/loginErrors';
+import { open as openUrl } from '@tauri-apps/plugin-shell';
+import { accessIsGone, issueKind, parseLoginFailure, PAYMENT_URL, type AccessIssueKind } from './auth/loginErrors';
 import './App.css';
 
 interface LoginSession {
@@ -37,6 +38,8 @@ interface LoginSession {
   /** Business: Team und Rolle; null = Einzelkonto */
   team?: unknown;
   member_name?: string | null;
+  /** Ende des kostenlosen Zugangs (ISO); null = Abo oder Team */
+  free_until?: string | null;
   /** Schluessel, mit dem die App weiterarbeitet (nach der Umstellung ein neuer) */
   api_key: string;
   /** true = Geraeteschluessel ohne Passwort */
@@ -79,6 +82,7 @@ interface UserData {
   team: TeamInfo | null;
   /** Name der Person auf einem Business-Platz (sonst null) */
   memberName: string | null;
+  freeUntil: string | null;
 }
 
 /** Login-Antwort in die Nutzerdaten der App uebernehmen. */
@@ -90,6 +94,7 @@ function toUserData(session: LoginSession): UserData {
     email: session.email,
     team: isTeamInfo(session.team) ? session.team : null,
     memberName: session.member_name ?? null,
+    freeUntil: session.free_until ?? null,
   };
 }
 
@@ -457,12 +462,36 @@ function App() {
     setUserData(null);
   };
 
+  // Nach dem Weg zur Zahlung nachsehen, ob das Abo da ist, sobald das Fenster
+  // wieder vorne ist. Scheitert das, bleibt die Anzeige bis zum naechsten Start.
+  const awaitingPayment = useRef(false);
+  const subscribe = () => {
+    awaitingPayment.current = true;
+    void openUrl(PAYMENT_URL).catch(() => {});
+  };
+  const sessionKey = userData?.deviceKey && userData.freeUntil ? userData.apiKey : null;
+  useEffect(() => {
+    if (!sessionKey) return;
+    let last = 0;
+    const check = async () => {
+      if (!awaitingPayment.current || Date.now() - last < 20_000) return;
+      last = Date.now();
+      const session = await invoke<LoginSession>('login_user', { apiKey: sessionKey, password: '', stored: true }).catch(() => null);
+      if (!session || session.free_until) return;
+      awaitingPayment.current = false;
+      setUserData(prev => (prev?.apiKey === sessionKey ? { ...prev, freeUntil: null } : prev));
+    };
+    window.addEventListener('focus', check);
+    return () => window.removeEventListener('focus', check);
+  }, [sessionKey]);
+
   const handleLogout = () => endSession({ revoke: true, forget: true });
 
   const handleFirstLaunchComplete = () => {
     console.log('[App] First launch complete, checking auth...');
     setShowFirstLaunch(false);
     setIsFirstLaunch(false);
+    if (isAuthenticated) return; // spaeter fertiggestellt, die Anmeldung laeuft weiter
     setLoading(true); // Anmeldemaske erst, wenn klar ist, ob jemand angemeldet ist
     checkAuth();
   };
@@ -484,7 +513,7 @@ function App() {
           <AISettingsProvider userId={userData?.userId}>
             <PageContextProvider>
               <TrainingContextProvider>
-                <FirstLaunchSetup onComplete={handleFirstLaunchComplete} />
+                <FirstLaunchSetup onComplete={handleFirstLaunchComplete} resume={isFirstLaunch === false} />
               </TrainingContextProvider>
             </PageContextProvider>
           </AISettingsProvider>
@@ -508,6 +537,8 @@ function App() {
                     key={userData.userId}
                     userData={userData}
                     onLogout={handleLogout} 
+                    onFinishSetup={() => setShowFirstLaunch(true)}
+                    onSubscribe={subscribe}
                   />
                   <UpdateChecker />
                   <TauriAutoUpdater />

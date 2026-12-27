@@ -40,7 +40,11 @@ pub fn run(opts: Options) -> i32 {
             if let InstallEvent::Progress(p) = e { println!("[{}] {}", p.status, p.message); }
         });
         match plugin_commands::install_blocking(opts.plugins.clone(), &preflight.gpu_info, &report) {
-            Ok(()) => problems.extend(plugin_commands::unusable_packages(&opts.plugins)),
+            Ok(skipped) => {
+                // Im Erststart kein Hindernis, im Release-Test schon
+                problems.extend(skipped.into_iter().map(|p| format!("{}: {}", p.package, p.error)));
+                problems.extend(plugin_commands::unusable_packages(&opts.plugins));
+            }
             Err(e) => problems.push(e),
         }
     }
