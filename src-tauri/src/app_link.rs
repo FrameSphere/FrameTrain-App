@@ -99,14 +99,66 @@ pub fn setup(app: &tauri::AppHandle) {
     // Ein AppImage hat keinen Installer, der den Link anmeldet; nach dem
     // Verschieben stimmt der Pfad erst mit dem naechsten Start wieder.
     #[cfg(target_os = "linux")]
-    if !cfg!(debug_assertions) && std::env::var_os("APPIMAGE").is_some() {
+    if let Some(path) = std::env::var_os("APPIMAGE").filter(|_| !cfg!(debug_assertions)) {
         let app = app.clone();
         std::thread::spawn(move || {
-            if let Err(e) = app.deep_link().register_all() {
+            if let Err(e) = register_appimage(&app, &path.to_string_lossy()) {
                 eprintln!("[Link] Anmelden beim System fehlgeschlagen: {}", e);
             }
         });
     }
+}
+
+/// Starter-Datei, mit der Linux den Link einem AppImage zuordnet.
+///
+/// Nicht `register_all` des Plugins: es setzt den Pfad immer in Anfuehrungszeichen,
+/// und daran scheitert xdg-open ohne GNOME oder KDE (Exit-Code 4). Sie stehen
+/// deshalb nur da, wo der Pfad sie braucht.
+#[cfg(any(target_os = "linux", test))]
+fn desktop_entry(name: &str, path: &str, scheme: &str) -> String {
+    let plain = path.chars().all(|c| c.is_alphanumeric() || "/._-+".contains(c));
+    let exec = if plain {
+        path.to_string()
+    } else {
+        let mut quoted = String::from("\"");
+        for c in path.chars() {
+            match c {
+                // Erst die Regel fuer Exec, dann die fuer Zeichenketten in der Datei
+                '"' | '`' | '$' => quoted.extend(["\\\\", &c.to_string()]),
+                '\\' => quoted.push_str("\\\\\\\\"),
+                '%' => quoted.push_str("%%"),
+                _ => quoted.push(c),
+            }
+        }
+        quoted + "\""
+    };
+    format!(
+        "[Desktop Entry]\nType=Application\nName={name}\nExec={exec} %u\nTerminal=false\n\
+         NoDisplay=true\nMimeType=x-scheme-handler/{scheme};\n"
+    )
+}
+
+#[cfg(target_os = "linux")]
+fn register_appimage(app: &tauri::AppHandle, path: &str) -> Result<(), Box<dyn std::error::Error>> {
+    use std::process::Command;
+    use tauri::Manager;
+
+    let config = app.config();
+    let scheme = SCHEMES[usize::from(config.identifier.ends_with("preview"))];
+    let name = config.product_name.as_deref().unwrap_or("FrameTrain");
+    let dir = app.path().data_dir()?.join("applications");
+    let file = format!("{}-link.desktop", config.identifier);
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join(&file), desktop_entry(name, path, scheme))?;
+
+    // Fehlt auf schlanken Systemen; dann genuegt der Eintrag von xdg-mime
+    let _ = Command::new("update-desktop-database").arg(&dir).status();
+    let mime = format!("x-scheme-handler/{scheme}");
+    let status = Command::new("xdg-mime").args(["default", &file, &mime]).status()?;
+    if !status.success() {
+        return Err(format!("xdg-mime: {status}").into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -157,6 +209,18 @@ mod tests {
         LOGIN_WANTED.store(true, Ordering::SeqCst);
         assert!(take_login_link());
         assert!(!take_login_link());
+    }
+
+    #[test]
+    fn starter_datei_fuer_appimage() {
+        let exec = |path: &str| {
+            let entry = desktop_entry("FrameTrain", path, "frametrain");
+            assert!(entry.ends_with("\nMimeType=x-scheme-handler/frametrain;\n"));
+            entry.lines().find_map(|l| l.strip_prefix("Exec=")).unwrap().to_string()
+        };
+        assert_eq!(exec("/home/jörg/FrameTrain_1.14.0_amd64.AppImage"), "/home/jörg/FrameTrain_1.14.0_amd64.AppImage %u");
+        assert_eq!(exec("/home/k/Meine Apps/F.AppImage"), r#""/home/k/Meine Apps/F.AppImage" %u"#);
+        assert_eq!(exec("/a/50% $x/F"), r#""/a/50%% \\$x/F" %u"#);
     }
 
     /// Ohne %u bekommt die App auf Linux (deb) den Link nicht zu sehen.
