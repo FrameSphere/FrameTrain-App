@@ -9,7 +9,7 @@
 import { useState, type ReactNode } from 'react';
 import { open as openUrl } from '@tauri-apps/plugin-shell';
 import {
-  ArrowRight, Bike, Bird, Bus, Car, Cat, Check, Code2, Dog, Fish, Image as ImageIcon,
+  ArrowRight, Bike, Bird, Bus, Car, Cat, Check, Code2, Dog, Image as ImageIcon,
   MessageSquare, Mic, PlayCircle, ScanSearch, Type, Workflow, type LucideIcon,
 } from 'lucide-react';
 import { useLanguage } from '../contexts/LanguageContext';
@@ -28,7 +28,7 @@ export const GOALS: { id: GoalId; icon: LucideIcon; search: string }[] = [
 ];
 
 const PICTURES: Record<'image' | 'objects', LucideIcon[]> = {
-  image: [Cat, Dog, Bird, Fish],
+  image: [Cat, Dog, Bird, Dog],
   objects: [Car, Bike, Bus, Car],
 };
 /** Hoehen der Balken je Aufnahme */
