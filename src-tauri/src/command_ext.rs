@@ -27,6 +27,11 @@ impl NoWindow for Command {
             const CREATE_NO_WINDOW: u32 = 0x0800_0000;
             self.creation_flags(CREATE_NO_WINDOW);
         }
+        // Die Python-Skripte liegen im signierten App-Paket. Legt Python dort
+        // __pycache__ an, passt die Signatur nicht mehr zum Inhalt. Vorhandene
+        // .pyc der installierten Pakete liest es weiterhin.
+        #[cfg(target_os = "macos")]
+        self.env("PYTHONDONTWRITEBYTECODE", "1");
         let appdir = std::env::var("APPDIR").ok();
         // vars_os statt vars: vars() bricht bei nicht-UTF-8-Werten ab.
         let vars = std::env::vars_os()
