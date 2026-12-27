@@ -859,6 +859,79 @@
       "sub": "Deine Modelle von überall befragen",
       "body": "Modelle, die du unter „Hosting“ bereithältst, erreichst du mit einem kleinen Chatfenster über jeder App – für Text, Bilder, Screenshots oder Audio. Lass es an oder stell es hier ein.",
       "later": "Später jederzeit änderbar unter Einstellungen → Schnell-Zugriff."
+    },
+    "game": {
+      "start": "Antworte mit den Knöpfen oder den Pfeiltasten.",
+      "wrong": "Fast. Probier die andere Seite.",
+      "right": {
+        "0": "Sitzt.",
+        "1": "Genau so.",
+        "2": "Richtig."
+      },
+      "count": "{n} von {total}",
+      "roundDone": "Runde geschafft",
+      "score": "{n} von {total} auf Anhieb richtig",
+      "next": "Nächste Runde",
+      "optional": "Nur zum Zeitvertreib. Die Installation läuft von selbst weiter.",
+      "looks": {
+        "screw": "Längliches Teil mit Kopf und Gewinde",
+        "nut": "Sechseckiges Teil mit rundem Loch",
+        "washer": "Rundes, flaches Teil mit rundem Loch"
+      },
+      "image": {
+        "question": "Schraube oder Mutter?",
+        "answers": {
+          "0": "Schraube",
+          "1": "Mutter"
+        },
+        "facts": {
+          "0": "So lernt auch ein Modell: Es sieht viele Beispiele und zu jedem die richtige Antwort.",
+          "1": "Gedreht, klein, groß: Mit abwechslungsreichen Bildern kommt ein Modell später besser mit neuen zurecht.",
+          "2": "Geprüft wird ein Modell mit Bildern, die es beim Lernen nicht gesehen hat."
+        }
+      },
+      "text": {
+        "question": "Lob oder Beschwerde?",
+        "answers": {
+          "0": "Lob",
+          "1": "Beschwerde"
+        },
+        "facts": {
+          "0": "Ein Textmodell lernt aus Sätzen, die jemand vorher einsortiert hat. Genau das hast du gerade getan.",
+          "1": "Falsch einsortierte Beispiele lernt ein Modell mit. Deshalb lohnt es sich, die Daten vorher durchzusehen.",
+          "2": "Meist startet man mit einem Modell, das Sprache schon kennt. Es lernt dann nur noch deine Aufgabe."
+        }
+      },
+      "objects": {
+        "question": "Wo ist die Mutter?",
+        "answers": {
+          "0": "Links",
+          "1": "Rechts"
+        },
+        "facts": {
+          "0": "Hier lernt ein Modell zwei Dinge: was zu sehen ist und wo. Dafür zeichnet man Rahmen in die Bilder.",
+          "1": "Unterlegscheiben sehen Muttern ähnlich. Solche Beispiele helfen einem Modell, den Unterschied zu lernen.",
+          "2": "Einmal durch alle Beispiele heißt Epoche. Ein Training besteht meist aus mehreren."
+        }
+      },
+      "texts": {
+        "0": {
+          "0": "Kam schneller an als gedacht.",
+          "1": "Genau das, was ich gesucht habe.",
+          "2": "Der Support hat sofort geholfen.",
+          "3": "Läuft seit einem Jahr ohne Probleme.",
+          "4": "Würde ich jederzeit wieder kaufen.",
+          "5": "Einfach aufzubauen, sieht super aus."
+        },
+        "1": {
+          "0": "Schon nach zwei Tagen kaputt.",
+          "1": "Niemand geht ans Telefon.",
+          "2": "Das Paket war offen.",
+          "3": "Die Hälfte der Teile hat gefehlt.",
+          "4": "Ich warte seit drei Wochen auf mein Geld.",
+          "5": "Sieht ganz anders aus als auf dem Foto."
+        }
+      }
     }
   },
   "aiCoach": {

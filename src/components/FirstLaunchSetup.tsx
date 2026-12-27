@@ -7,6 +7,7 @@ import { useLanguage, LANGUAGE_META, type Language } from '../contexts/LanguageC
 import ThemePicker from './ui/ThemePicker';
 import AIAssistantSettingsPanel from './AIAssistantSettingsPanel';
 import { QuickAccessCard } from './hosting/QuickAccessSettings';
+import SetupGame from './SetupGame';
 import { useHostingSettings } from './hosting/useHosting';
 
 interface PluginInfo {
@@ -884,6 +885,17 @@ const TransparencyNote: React.FC<{ className?: string }> = ({ className = '' }) 
   );
 };
 
+/** Kompakt, damit Fortschritt und Spiel zusammen ins Fenster passen. */
+const InstallHeading: React.FC<{ title: string; text: string }> = ({ title, text }) => (
+  <div className="flex items-center gap-4 mb-5">
+    <Loader2 className="w-8 h-8 flex-shrink-0 text-blue-400 animate-spin" aria-hidden="true" />
+    <div>
+      <h2 className="text-xl font-bold text-white">{title}</h2>
+      <p className="text-sm text-gray-300">{text}</p>
+    </div>
+  </div>
+);
+
 // ============ Sub-Component: Python Setup Screen ============
 interface PythonSetupScreenProps {
   phase: 'checking' | 'installing' | 'error';
@@ -915,7 +927,7 @@ const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
   return (
     <>
       {/* Header */}
-      <div className="flex-shrink-0 p-8 border-b border-white/10">
+      <div className="flex-shrink-0 px-8 py-5 border-b border-white/10">
         <div className="flex items-center gap-4">
           <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-purple-300">
             <Package className="w-6 h-6" />
@@ -928,8 +940,8 @@ const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
       </div>
       
       {/* Content */}
-      <div className="flex-1 flex flex-col items-center justify-center p-8 overflow-y-auto">
-        <div className="w-full max-w-2xl">
+      <div className="flex-1 flex flex-col items-center px-8 py-6 overflow-y-auto">
+        <div className="w-full max-w-2xl my-auto">
           {phase === 'checking' && (
             <>
               <div className="text-center mb-8">
@@ -942,16 +954,12 @@ const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
           
           {phase === 'installing' && (
             <>
-              <div className="text-center mb-8">
-                <Loader2 className="w-16 h-16 text-blue-400 animate-spin mx-auto mb-4" />
-                <h2 className="text-2xl font-bold text-white mb-2">{t('firstLaunch.python.installingTitle')}</h2>
-                <p className="text-gray-400">{t('firstLaunch.python.installingDesc')}</p>
-              </div>
+              <InstallHeading title={t('firstLaunch.python.installingTitle')} text={t('firstLaunch.python.installingDesc')} />
 
               {/* Echter Gesamt-Fortschritt (Backend-Event "system"). Der Wert ist
                   schrittbasiert; ein langer Schritt (z.B. PyTorch-Download) bleibt
                   bewusst stehen — die Live-Zeile darunter zeigt, dass es laeuft. */}
-              <div className="mb-6">
+              <div className="mb-3">
                 <div className="flex items-center justify-between mb-2">
                   <span className="text-sm font-medium text-gray-300">
                     {isFailed ? t('firstLaunch.plugins.progressFailed') : t('firstLaunch.plugins.progressInstalling')}
@@ -973,11 +981,15 @@ const PythonSetupScreen: React.FC<PythonSetupScreenProps> = ({
               </div>
 
               {/* Live-Ausgabe aus pip — belegt sichtbar, dass etwas passiert. */}
-              {liveMessage && (
-                <div className="p-4 bg-black/30 rounded-xl border border-white/10">
-                  <p className={`text-sm font-mono break-words ${isFailed ? 'text-red-300' : 'text-gray-300'}`}>{liveMessage}</p>
-                </div>
-              )}
+              {/* Eine feste Zeile: Umbrueche wuerden das Spiel darunter springen lassen. */}
+              <p
+                className={`min-h-[20px] text-sm font-mono ${isFailed ? 'text-red-300 break-words' : 'text-gray-400 truncate'}`}
+                title={liveMessage}
+              >
+                {liveMessage}
+              </p>
+
+              {!isFailed && <div className="mt-4"><SetupGame /></div>}
 
               {/* Transparenz: WAS wird geladen, WOHER, und dass alles lokal bleibt.
                   Nimmt dem GB-grossen Download den "sketchy"-Eindruck. */}
@@ -1068,8 +1080,8 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
   return (
     <>
       {/* Header */}
-      <div className="flex-shrink-0 p-8 border-b border-white/10">
-        <div className="flex items-center gap-4 mb-4">
+      <div className={`flex-shrink-0 border-b border-white/10 ${installing ? 'px-8 py-5' : 'p-8'}`}>
+        <div className={`flex items-center gap-4 ${installing ? '' : 'mb-4'}`}>
           <div className="p-2.5 rounded-xl bg-white/5 border border-white/10 text-purple-300">
             <Package className="w-6 h-6" />
           </div>
@@ -1248,7 +1260,7 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
         </>
       ) : (
         /* Installation Progress */
-        <div className="flex-1 flex flex-col p-8 overflow-y-auto">
+        <div className="flex-1 flex flex-col px-8 py-6 overflow-y-auto">
           <div className="w-full max-w-3xl mx-auto">
             {/* Header */}
             {installError ? (
@@ -1273,12 +1285,7 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
                 </div>
               </div>
             ) : (
-              <div className="text-center mb-8">
-                <Loader2 className="w-16 h-16 text-blue-400 animate-spin mx-auto mb-4" />
-                <h2 className="text-2xl font-bold text-white mb-2">{t('firstLaunch.plugins.installing')}</h2>
-                <p className="text-gray-300">{t('firstLaunch.plugins.installingDesc')}</p>
-                <p className="text-sm text-gray-400 mt-4">{t('firstLaunch.plugins.estimatedTime')}</p>
-              </div>
+              <InstallHeading title={t('firstLaunch.plugins.installing')} text={`${t('firstLaunch.plugins.installingDesc')} ${t('firstLaunch.plugins.estimatedTime')}`} />
             )}
 
             {/* Globale Progress Bar (aus system-Event) */}
@@ -1288,9 +1295,9 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
               const isGlobalComplete = sys?.status === 'complete';
               const isGlobalFailed   = sys?.status === 'failed';
               return (
-                <div className="mb-8">
-                  <div className="flex items-center justify-between mb-2">
-                    <span className="text-sm font-medium text-gray-300">
+                <div className="mb-5">
+                  <div className="flex items-center justify-between gap-4 mb-2">
+                    <span className={`min-w-0 text-sm font-medium text-gray-300 ${isGlobalFailed ? '' : 'truncate'}`}>
                       {isGlobalComplete
                         ? t('firstLaunch.plugins.progressComplete')
                         : isGlobalFailed
@@ -1316,6 +1323,8 @@ const PluginSelectionScreen: React.FC<PluginSelectionScreenProps> = ({
                 </div>
               );
             })()}
+
+            {!installError && <div className="mb-8"><SetupGame /></div>}
 
             {/* Pakete-Liste */}
             <div className="space-y-3 mb-8">

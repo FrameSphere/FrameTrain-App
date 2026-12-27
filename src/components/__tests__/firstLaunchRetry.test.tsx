@@ -68,7 +68,10 @@ describe('Erststart nach einer gescheiterten Installation', () => {
     fireEvent.click(await screen.findByText('firstLaunch.plugins.install'));
     await waitFor(() => expect(installs()).toBe(1));
 
+    // Das Spiel gehoert zum Warten und macht dem Fehler Platz
+    expect(screen.getByText('firstLaunch.game.image.question')).toBeTruthy();
     await failed('Keine Verbindung');
+    expect(screen.queryByText('firstLaunch.game.image.question')).toBeNull();
     expect(screen.getByRole('alert').textContent).toContain('Keine Verbindung');
     fireEvent.click(screen.getByText('firstLaunch.plugins.retry'));
     await waitFor(() => expect(installs()).toBe(2));

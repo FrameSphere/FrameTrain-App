@@ -859,6 +859,79 @@
       "sub": "Ask your models from anywhere",
       "body": "Models you keep ready under “Hosting” are one small chat window away, above any app – for text, images, screenshots or audio. Leave it on or adjust it here.",
       "later": "You can change this anytime under Settings → Quick access."
+    },
+    "game": {
+      "start": "Answer with the buttons or the arrow keys.",
+      "wrong": "Almost. Try the other side.",
+      "right": {
+        "0": "Got it.",
+        "1": "Exactly.",
+        "2": "Correct."
+      },
+      "count": "{n} of {total}",
+      "roundDone": "Round complete",
+      "score": "{n} of {total} right first time",
+      "next": "Next round",
+      "optional": "Just to pass the time. The installation keeps running by itself.",
+      "looks": {
+        "screw": "Long part with a head and a thread",
+        "nut": "Six-sided part with a round hole",
+        "washer": "Flat, round part with a round hole"
+      },
+      "image": {
+        "question": "Screw or nut?",
+        "answers": {
+          "0": "Screw",
+          "1": "Nut"
+        },
+        "facts": {
+          "0": "This is how a model learns too: it sees many examples, each with the correct answer.",
+          "1": "Rotated, small, large: varied images help a model cope with new ones later.",
+          "2": "A model is tested with images it did not see while learning."
+        }
+      },
+      "text": {
+        "question": "Praise or complaint?",
+        "answers": {
+          "0": "Praise",
+          "1": "Complaint"
+        },
+        "facts": {
+          "0": "A text model learns from sentences someone has sorted beforehand. That is exactly what you just did.",
+          "1": "A model also learns from examples that were sorted wrongly. That is why it pays to check your data first.",
+          "2": "You usually start with a model that already knows language. It then only learns your task."
+        }
+      },
+      "objects": {
+        "question": "Where is the nut?",
+        "answers": {
+          "0": "Left",
+          "1": "Right"
+        },
+        "facts": {
+          "0": "Here a model learns two things: what is in the picture and where. For that, you draw boxes in the images.",
+          "1": "Washers look similar to nuts. Examples like these help a model learn the difference.",
+          "2": "One pass through all examples is called an epoch. Training usually takes several."
+        }
+      },
+      "texts": {
+        "0": {
+          "0": "Arrived faster than expected.",
+          "1": "Exactly what I was looking for.",
+          "2": "Support helped me right away.",
+          "3": "Has worked for a year without problems.",
+          "4": "I would buy it again any time.",
+          "5": "Easy to assemble and looks great."
+        },
+        "1": {
+          "0": "Broken after just two days.",
+          "1": "Nobody answers the phone.",
+          "2": "The parcel was open.",
+          "3": "Half of the parts were missing.",
+          "4": "I have been waiting three weeks for my refund.",
+          "5": "Looks nothing like the photo."
+        }
+      }
     }
   },
   "aiCoach": {

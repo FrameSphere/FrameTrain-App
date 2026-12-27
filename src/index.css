@@ -680,3 +680,41 @@ button[class*="from-[var(--ft-accent)]"]:hover:not(:disabled) { opacity: 1; back
 .ft-app-flow .react-flow__controls-button { background: var(--ft-panel-2); border-bottom: 1px solid var(--ft-line); fill: var(--ft-muted); }
 .ft-app-flow .react-flow__controls-button:hover { background: var(--ft-hover); }
 .ft-app-flow .react-flow__edge.selected .react-flow__edge-path { stroke: var(--ft-accent) !important; }
+
+/* ── Spiel waehrend der Einrichtung (SetupGame.tsx) ─────────────────── */
+.ft-game { display: flex; flex-direction: column; min-height: 352px; padding: 16px 20px 12px; border-radius: 16px; background: var(--ft-panel-2); box-shadow: inset 0 0 0 1px var(--ft-line); overflow: hidden; }
+.ft-game header { display: flex; align-items: baseline; justify-content: space-between; gap: 16px; }
+.ft-game h3 { margin: 0; font-size: 18px; line-height: 26px; font-weight: 600; letter-spacing: -0.01em; color: var(--ft-ink); }
+.ft-game header span { flex: none; font-size: 13px; color: var(--ft-muted); font-variant-numeric: tabular-nums; }
+.ft-game footer { margin-top: auto; padding-top: 12px; font-size: 12.5px; line-height: 18px; color: var(--ft-muted); text-align: center; }
+.ft-game-deck { position: relative; height: 164px; margin: 12px 0 26px; }
+.ft-game-card { position: absolute; inset: 0; width: min(300px, 100%); margin: 0 auto; border-radius: 16px; background: color-mix(in srgb, var(--ft-ink) 7%, var(--ft-panel-2)); box-shadow: inset 0 0 0 1px var(--ft-line-strong); transition: transform 260ms cubic-bezier(.2,.8,.2,1), opacity 260ms ease-out; }
+.ft-game-card > div { height: 100%; display: grid; place-items: center; padding: 16px; }
+.ft-game-card p { margin: 0; font-size: 18px; line-height: 26px; font-weight: 500; text-align: center; text-wrap: balance; color: var(--ft-ink); }
+.ft-game-card svg { width: 104px; height: 104px; display: block; }
+.ft-game-card .is-light { fill: color-mix(in srgb, var(--ft-ink) 78%, var(--ft-panel-2)); }
+.ft-game-card .is-dark { fill: color-mix(in srgb, var(--ft-ink) 56%, var(--ft-panel-2)); }
+.ft-game-card .is-thread { stroke: color-mix(in srgb, var(--ft-ink) 25%, var(--ft-panel-2)); stroke-width: 3; }
+.ft-game-scene { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
+.ft-game-scene span { padding: 8px; border-radius: 10px; border: 3px solid transparent; }
+.ft-game-scene svg { width: 88px; height: 88px; }
+.ft-game-card.is-gone-left, .ft-game-card.is-gone-right { opacity: 0; pointer-events: none; }
+.ft-game-card.is-gone-left { transform: translate(-110%, 16px) rotate(-12deg); }
+.ft-game-card.is-gone-right { transform: translate(110%, 16px) rotate(12deg); }
+/* Der Rahmen um das Gefundene soll kurz zu sehen sein, bevor die Karte geht */
+.ft-game-card.is-objects[class*="is-gone"] { transition-delay: 380ms; }
+.ft-game-card[class*="is-gone"] .is-target { border-color: var(--ft-accent); }
+.ft-game-card .is-wrong { animation: ft-game-shake 240ms ease-out; }
+@keyframes ft-game-shake { 25% { transform: translateX(-9px); } 60% { transform: translateX(8px); } }
+.ft-game-hint { margin: 0 0 12px; font-size: 14px; line-height: 20px; color: var(--ft-muted); text-align: center; }
+.ft-game-answers { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; width: min(420px, 100%); margin: 0 auto; }
+.ft-game-answers .ft-btn { height: 44px; justify-content: center; gap: 8px; font-size: 15px; }
+.ft-game-answers svg { width: 16px; height: 16px; flex: none; }
+.ft-game-done { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; text-align: center; }
+.ft-game-done strong { font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -0.02em; color: var(--ft-ink); }
+.ft-game-done p { max-width: 46ch; margin: 0 0 8px; font-size: 15px; line-height: 23px; color: var(--ft-muted); text-wrap: pretty; }
+.ft-game-done .ft-btn { height: 44px; padding: 0 22px; font-size: 15px; }
+@media (prefers-reduced-motion: reduce) {
+  .ft-game-card { transition: none; }
+  .ft-game-card .is-wrong { animation: none; }
+}
