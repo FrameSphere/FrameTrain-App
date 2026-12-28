@@ -83,6 +83,7 @@ describe('Uebergang zum Konto', () => {
     expect(screen.getByText(W.stepApp)).toBeTruthy();
     expect(screen.getByText(W.stepEnv)).toBeTruthy();
     expect(screen.getByText(W.trial)).toBeTruthy();
+    expect(screen.getByRole('list', { name: W.ways }).textContent).toBe('GoogleGitHubE-Mail');
     expect(document.activeElement).toBe(await button(W.create));
     expect(calls('login_user')).toHaveLength(0);
     expect(calls('browser_login_start')).toHaveLength(0);
