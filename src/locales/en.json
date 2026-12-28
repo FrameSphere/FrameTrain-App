@@ -2306,6 +2306,12 @@
     }
   },
   "updateChecker": {
+    "autoText": "The update is downloaded and installed, then FrameTrain restarts. Please stop any running training first.",
+    "loading": "Downloading update …",
+    "installing": "Installing update, FrameTrain will restart in a moment …",
+    "updateNow": "Update now",
+    "later": "Later",
+    "failed": "The automatic update did not work. Here is how to do it by hand:",
     "title": "New Update Available",
     "versionAvailable": "Version v{version} is available",
     "installedLabel": "Installed",

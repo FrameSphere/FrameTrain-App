@@ -1,6 +1,8 @@
 import { useEffect, useState } from 'react';
 import { getVersion } from '@tauri-apps/api/app';
 import { open as openUrl } from '@tauri-apps/plugin-shell';
+import { check, type Update } from '@tauri-apps/plugin-updater';
+import { relaunch } from '@tauri-apps/plugin-process';
 import { useLanguage } from '../contexts/LanguageContext';
 import { useEscapeKey } from '../hooks/useEscapeKey';
 
@@ -9,11 +11,22 @@ interface UpdateInfo {
   currentVersion: string;
 }
 
+type Phase = 'idle' | 'loading' | 'installing' | 'failed';
+
+/**
+ * Update-Hinweis fuer alle Systeme. Findet der Updater ein signiertes Paket
+ * (tauri-plugin-updater, eigener Schluessel, unabhaengig von Apple), laeuft
+ * das Update per Klick. Sonst oder nach einem Fehler: Anleitung von Hand.
+ */
 export function UpdateChecker() {
+  const [update, setUpdate] = useState<Update | null>(null);
+  const [phase, setPhase] = useState<Phase>('idle');
+  const [percent, setPercent] = useState<number | null>(null);
   const [updateInfo, setUpdateInfo] = useState<UpdateInfo | null>(null);
   const [showDialog, setShowDialog] = useState(false);
   const { t } = useLanguage();
-  useEscapeKey(() => setShowDialog(false), showDialog);
+  const busy = phase === 'loading' || phase === 'installing';
+  useEscapeKey(() => setShowDialog(false), showDialog && !busy);
 
   useEffect(() => {
     checkForUpdates();
@@ -24,6 +37,19 @@ export function UpdateChecker() {
     if (import.meta.env.VITE_FT_PREVIEW === '1') return;
     try {
       const currentVersion = await getVersion();
+
+      try {
+        const found = await check();
+        if (found) {
+          setUpdate(found);
+          setUpdateInfo({ latestVersion: found.version, currentVersion });
+          setShowDialog(true);
+          return;
+        }
+      } catch (err) {
+        console.warn('[UpdateChecker] Updater nicht nutzbar, nur Hinweis:', err);
+      }
+
       console.log('[UpdateChecker] Current version:', currentVersion);
 
       let latestVersion: string = '';
@@ -84,6 +110,27 @@ export function UpdateChecker() {
       }
     } catch (error) {
       console.error('[UpdateChecker] Fehler beim Update-Check:', error);
+    }
+  }
+
+  async function installUpdate() {
+    if (!update || busy) return;
+    setPhase('loading');
+    setPercent(null);
+    let total = 0;
+    let loaded = 0;
+    try {
+      await update.downloadAndInstall((event) => {
+        if (event.event === 'Started') total = event.data.contentLength ?? 0;
+        else if (event.event === 'Progress') {
+          loaded += event.data.chunkLength;
+          if (total > 0) setPercent(Math.min(100, Math.round((loaded / total) * 100)));
+        } else setPhase('installing');
+      });
+      await relaunch();
+    } catch (err) {
+      console.error('[UpdateChecker] Update fehlgeschlagen:', err);
+      setPhase('failed');
     }
   }
 
@@ -149,58 +196,101 @@ export function UpdateChecker() {
             </div>
           </div>
 
-          {/* Nachricht */}
-          <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 mb-5">
-            <p className="text-red-300 text-sm leading-relaxed">
-              <strong>{t('updateChecker.warningText1')}</strong> {t('updateChecker.warningText2')}
-            </p>
-          </div>
-
-          {/* Update-Anleitung */}
-          <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-4 mb-5">
-            <p className="text-blue-300 font-semibold text-sm mb-3">{t('updateChecker.guideTitle')}</p>
-            <ol className="text-gray-300 text-xs space-y-1.5 ml-4 list-decimal">
-              <li>{t('updateChecker.step1')}</li>
-              <li>{t('updateChecker.step2')}
-                <div className="mt-1 p-2 bg-black/30 rounded text-gray-400 font-mono text-[10px]">
-                  {t('updateChecker.step2detail')}
+          {update && phase !== 'failed' ? (
+            <>
+              <p className="text-gray-300 text-sm leading-relaxed mb-5" aria-live="polite">
+                {phase === 'loading'
+                  ? `${t('updateChecker.loading')}${percent === null ? '' : ` ${percent} %`}`
+                  : phase === 'installing'
+                    ? t('updateChecker.installing')
+                    : t('updateChecker.autoText')}
+              </p>
+              {busy && (
+                <div className="h-1.5 rounded-full bg-white/10 overflow-hidden mb-5">
+                  <div
+                    className="h-full bg-blue-500 transition-[width] duration-200"
+                    style={{ width: `${phase === 'installing' ? 100 : percent ?? 5}%` }}
+                  />
                 </div>
-              </li>
-              <li>{t('updateChecker.step3')}
-                <div className="mt-1 p-2 bg-black/30 rounded text-gray-400 font-mono text-[10px]">
-                  {t('updateChecker.step3detail')}
-                </div>
-              </li>
-              <li>{t('updateChecker.step4')}</li>
-            </ol>
-          </div>
+              )}
+              <div className="flex gap-3">
+                <button
+                  onClick={installUpdate}
+                  disabled={busy}
+                  className="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-500 disabled:opacity-50 rounded-xl text-white text-sm font-semibold transition-all"
+                >
+                  {t('updateChecker.updateNow')}
+                </button>
+                <button
+                  onClick={() => setShowDialog(false)}
+                  disabled={busy}
+                  className="flex-1 py-2.5 px-4 bg-white/5 hover:bg-white/10 disabled:opacity-50 border border-white/10 rounded-xl text-gray-300 text-sm font-medium transition-all"
+                >
+                  {t('updateChecker.later')}
+                </button>
+              </div>
+            </>
+          ) : (
+            <>
+              {phase === 'failed' && (
+                <p className="text-orange-300 text-sm leading-relaxed mb-4" role="alert">
+                  {t('updateChecker.failed')}
+                </p>
+              )}
+            {/* Nachricht */}
+            <div className="bg-red-500/10 border border-red-500/30 rounded-xl p-4 mb-5">
+              <p className="text-red-300 text-sm leading-relaxed">
+                <strong>{t('updateChecker.warningText1')}</strong> {t('updateChecker.warningText2')}
+              </p>
+            </div>
 
-          {/* Download Link */}
-          <div className="bg-white/5 rounded-xl p-4 mb-5 text-center">
-            <p className="text-gray-400 text-xs mb-2">{t('updateChecker.downloadLabel')}</p>
-            <p
-              className="text-blue-400 underline cursor-pointer hover:text-blue-300 transition-colors text-sm font-semibold"
-              onClick={openDashboard}
-            >
-              frame-train.com/dashboard
-            </p>
-          </div>
+            {/* Update-Anleitung */}
+            <div className="bg-blue-500/10 border border-blue-500/20 rounded-xl p-4 mb-5">
+              <p className="text-blue-300 font-semibold text-sm mb-3">{t('updateChecker.guideTitle')}</p>
+              <ol className="text-gray-300 text-xs space-y-1.5 ml-4 list-decimal">
+                <li>{t('updateChecker.step1')}</li>
+                <li>{t('updateChecker.step2')}
+                  <div className="mt-1 p-2 bg-black/30 rounded text-gray-400 font-mono text-[10px]">
+                    {t('updateChecker.step2detail')}
+                  </div>
+                </li>
+                <li>{t('updateChecker.step3')}
+                  <div className="mt-1 p-2 bg-black/30 rounded text-gray-400 font-mono text-[10px]">
+                    {t('updateChecker.step3detail')}
+                  </div>
+                </li>
+                <li>{t('updateChecker.step4')}</li>
+              </ol>
+            </div>
 
-          {/* Buttons */}
-          <div className="flex gap-3">
-            <button
-              onClick={openDashboard}
-              className="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-500 rounded-xl text-white text-sm font-semibold transition-all"
-            >
-              {t('updateChecker.dashboardButton')}
-            </button>
-            <button
-              onClick={() => setShowDialog(false)}
-              className="flex-1 py-2.5 px-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-gray-300 text-sm font-medium transition-all"
-            >
-              {t('updateChecker.closeButton')}
-            </button>
-          </div>
+            {/* Download Link */}
+            <div className="bg-white/5 rounded-xl p-4 mb-5 text-center">
+              <p className="text-gray-400 text-xs mb-2">{t('updateChecker.downloadLabel')}</p>
+              <p
+                className="text-blue-400 underline cursor-pointer hover:text-blue-300 transition-colors text-sm font-semibold"
+                onClick={openDashboard}
+              >
+                frame-train.com/dashboard
+              </p>
+            </div>
+
+            {/* Buttons */}
+            <div className="flex gap-3">
+              <button
+                onClick={openDashboard}
+                className="flex-1 py-2.5 px-4 bg-blue-600 hover:bg-blue-500 rounded-xl text-white text-sm font-semibold transition-all"
+              >
+                {t('updateChecker.dashboardButton')}
+              </button>
+              <button
+                onClick={() => setShowDialog(false)}
+                className="flex-1 py-2.5 px-4 bg-white/5 hover:bg-white/10 border border-white/10 rounded-xl text-gray-300 text-sm font-medium transition-all"
+              >
+                {t('updateChecker.closeButton')}
+              </button>
+            </div>
+            </>
+          )}
         </div>
       </div>
     </div>

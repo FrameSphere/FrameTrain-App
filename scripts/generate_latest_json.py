@@ -25,6 +25,11 @@ PLATFORMS = [
     ("darwin-aarch64", [".app.tar.gz"]),
     ("windows-x86_64", [".exe", ".msi"]),
     ("linux-x86_64",   [".AppImage"]),
+    # Der Updater sucht zuerst nach dem Paketformat, mit dem er installiert
+    # wurde. Ohne eigenen Eintrag bekaeme eine .deb-Installation das AppImage
+    # und bricht ab.
+    ("linux-x86_64-deb", [".deb"]),
+    ("windows-x86_64-msi", [".msi"]),
 ]
 
 

@@ -21,7 +21,6 @@ vi.mock('../FirstLaunchSetup', () => ({
   default: ({ onComplete }: { onComplete: () => void }) => <button onClick={onComplete}>eingerichtet</button>,
 }));
 vi.mock('../UpdateChecker', () => ({ UpdateChecker: () => null }));
-vi.mock('../TauriAutoUpdater', () => ({ TauriAutoUpdater: () => null }));
 vi.mock('../../team/teamApi', () => ({ runAutoShare: vi.fn(() => Promise.resolve(0)) }));
 vi.mock('../Dashboard', () => ({
   default: ({ userData, onLogout }: { userData: Record<string, unknown>; onLogout: (e: unknown) => void }) => (

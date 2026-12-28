@@ -9,7 +9,6 @@ import GlobalTrainingProgress from './components/GlobalTrainingProgress';
 import LoadingScreen from './components/LoadingScreen';
 import FirstLaunchSetup from './components/FirstLaunchSetup';
 import { UpdateChecker } from './components/UpdateChecker';
-import { TauriAutoUpdater } from './components/TauriAutoUpdater';
 import { ThemeProvider } from './contexts/ThemeContext';
 import { NotificationProvider } from './contexts/NotificationContext';
 import { AISettingsProvider } from './contexts/AISettingsContext';
@@ -557,7 +556,6 @@ function App() {
                     onSubscribe={subscribe}
                   />
                   <UpdateChecker />
-                  <TauriAutoUpdater />
                   {needsTerms && (
                     <TermsGate
                       apiKey={userData.apiKey}

@@ -2303,6 +2303,12 @@
     }
   },
   "updateChecker": {
+    "autoText": "Das Update wird geladen und installiert, danach startet FrameTrain neu. Ein laufendes Training bitte vorher beenden.",
+    "loading": "Update wird geladen …",
+    "installing": "Update wird installiert, gleich startet FrameTrain neu …",
+    "updateNow": "Jetzt aktualisieren",
+    "later": "Später",
+    "failed": "Das automatische Update hat nicht geklappt. So geht es von Hand:",
     "title": "Neues Update verfügbar",
     "versionAvailable": "Version v{version} ist verfügbar",
     "installedLabel": "Installiert",
