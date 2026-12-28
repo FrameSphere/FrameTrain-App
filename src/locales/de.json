@@ -363,6 +363,31 @@
         "no_access": "Du wurdest abgemeldet, weil der Zugang deines Teams abgelaufen ist. Wende dich an den Team-Inhaber."
       }
     },
+    "welcome": {
+      "title": "FrameTrain ist bereit",
+      "text": "Jetzt fehlt nur noch dein Konto. Danach startest du dein erstes Training.",
+      "titleIncomplete": "Fast geschafft",
+      "textIncomplete": "Verbinde dein Konto. Den Rest der Einrichtung holst du danach in der App nach.",
+      "steps": "Einrichtung",
+      "stepApp": "App installiert",
+      "stepEnv": "KI-Umgebung eingerichtet",
+      "stepEnvMissing": "KI-Umgebung fehlt noch",
+      "stepAccount": "Konto verbinden",
+      "stepAccountDone": "Konto verbunden",
+      "done": "erledigt",
+      "later": "später",
+      "last": "letzter Schritt",
+      "create": "Kostenloses Konto erstellen",
+      "trial": "14 Tage kostenlos, keine Kreditkarte.",
+      "existing": "Ich habe schon ein Konto",
+      "waitTitle": "Mach im Browser weiter",
+      "waitCreate": "Erstelle dort dein Konto und bestätige diesen Code. Die App merkt es von selbst.",
+      "waitExisting": "Melde dich dort an und bestätige diesen Code. Die App merkt es von selbst.",
+      "waiting": "Warte auf den Browser",
+      "expired": "Der Code ist abgelaufen. Hast du dein Konto schon erstellt, klicke auf „Ich habe schon ein Konto“. Sonst starte neu.",
+      "connectedTitle": "Konto verbunden",
+      "connectedText": "Weiter geht es mit deinem ersten Training."
+    },
     "browser": {
       "intro": "Dein Browser öffnet sich. Bestätige dort die Anmeldung, dann geht es hier automatisch weiter.",
       "submit": "Im Browser anmelden",

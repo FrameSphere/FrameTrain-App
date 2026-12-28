@@ -728,3 +728,38 @@ button[class*="from-[var(--ft-accent)]"]:hover:not(:disabled) { opacity: 1; back
 .ft-access:hover { background: var(--ft-hover); }
 .ft-access span:last-child { font-weight: 600; color: var(--ft-accent-text); }
 .ft-btn.ft-setup-btn { height: 44px; padding: 0 20px; font-size: 14.5px; }
+
+/* ── Uebergang von der Einrichtung zum Konto (WelcomeAccount.tsx) ───────────
+   Das Logo setzt sich zusammen, dann erscheinen die Schritte nacheinander und
+   zuletzt der Knopf. Eine einmalige Bewegung, danach ist Ruhe. */
+.ft-ready { height: 100vh; overflow-y: auto; display: flex; padding: 32px 24px; background: var(--ft-wall); color: var(--ft-ink); }
+.ft-ready-body { width: min(400px, 100%); margin: auto; display: flex; flex-direction: column; align-items: center; text-align: center; }
+.ft-ready h1 { margin: 22px 0 0; font-size: 28px; line-height: 34px; font-weight: 600; letter-spacing: -0.03em; }
+.ft-ready-text { max-width: 42ch; margin: 8px auto 0; font-size: 15px; line-height: 22px; color: var(--ft-muted); text-wrap: balance; }
+.ft-ready-steps { position: relative; width: 100%; margin: 26px 0 0; padding: 0; list-style: none; text-align: left; }
+.ft-ready-step { position: relative; display: flex; align-items: center; gap: 12px; height: 40px; font-size: 15px; animation: ft-load-rise 360ms calc(420ms + var(--i) * 110ms) cubic-bezier(0.23, 1, 0.32, 1) both; }
+.ft-ready-step:not(:last-child)::after { content: ''; position: absolute; left: 10.5px; top: 31px; width: 1px; height: 18px; background: var(--ft-line-strong); }
+.ft-ready-step.is-now { font-weight: 600; }
+.ft-ready-step.is-later { color: var(--ft-muted); }
+.ft-ready-dot { display: grid; place-items: center; width: 22px; height: 22px; flex: none; border-radius: 50%; box-shadow: inset 0 0 0 1.5px var(--ft-line-strong); }
+.ft-ready-dot svg { width: 12px; height: 12px; color: var(--ft-on-accent); animation: ft-load-pop 260ms calc(560ms + var(--i) * 110ms) cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.is-done > .ft-ready-dot { background: var(--ft-accent); box-shadow: none; }
+.is-now > .ft-ready-dot { box-shadow: inset 0 0 0 2px var(--ft-out); }
+.is-now > .ft-ready-dot::after { content: ''; width: 8px; height: 8px; border-radius: 50%; background: var(--ft-out); }
+.ft-ready-note { margin-left: auto; font-size: 13px; font-weight: 400; color: var(--ft-muted); }
+.ft-ready-actions { width: 100%; margin-top: 24px; display: flex; flex-direction: column; align-items: center; text-align: left; animation: ft-load-rise 360ms 760ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+.ft-ready-actions .ft-btn { width: 100%; justify-content: center; gap: 8px; }
+.ft-ready-trial { margin: 10px 0 14px; font-size: 13px; color: var(--ft-muted); }
+.ft-ready-link { display: inline-flex; align-items: center; gap: 8px; min-height: 32px; padding: 0 10px; border-radius: 8px; font-size: 14px; color: var(--ft-ink); text-decoration: underline; text-decoration-color: var(--ft-line-strong); text-underline-offset: 4px; }
+.ft-ready-link:hover { text-decoration-color: currentColor; }
+.ft-ready-link:disabled { opacity: 0.5; }
+.ft-ready-link.is-minor { margin-top: 4px; font-size: 12.5px; color: var(--ft-muted); }
+.ft-ready-wait { width: 100%; margin-top: 20px; text-align: left; animation: ft-load-rise 280ms cubic-bezier(0.23, 1, 0.32, 1) both; }
+.ft-ready-wait .ft-sheet { padding: 24px; }
+.ft-ready-out { animation: ft-load-pop 300ms 420ms cubic-bezier(0.34, 1.56, 0.64, 1) both; }
+.ft-ready-ring { animation: ft-ready-ring 900ms ease-out both; }
+@keyframes ft-ready-ring { from { opacity: 0.7; transform: scale(1); } to { opacity: 0; transform: scale(2.6); } }
+@media (prefers-reduced-motion: reduce) {
+  .ft-ready-step, .ft-ready-dot svg, .ft-ready-actions, .ft-ready-wait, .ft-ready-out { animation: none; }
+  .ft-ready-ring { display: none; }
+}

@@ -363,6 +363,31 @@
         "no_access": "You were signed out because your team's access has expired. Contact the team owner."
       }
     },
+    "welcome": {
+      "title": "FrameTrain is ready",
+      "text": "All that is missing is your account. Then you start your first training.",
+      "titleIncomplete": "Almost there",
+      "textIncomplete": "Connect your account. You can finish the rest of the setup in the app afterwards.",
+      "steps": "Setup",
+      "stepApp": "App installed",
+      "stepEnv": "AI environment set up",
+      "stepEnvMissing": "AI environment still missing",
+      "stepAccount": "Connect your account",
+      "stepAccountDone": "Account connected",
+      "done": "done",
+      "later": "later",
+      "last": "last step",
+      "create": "Create a free account",
+      "trial": "Free for 14 days, no credit card.",
+      "existing": "I already have an account",
+      "waitTitle": "Continue in your browser",
+      "waitCreate": "Create your account there and confirm this code. The app notices by itself.",
+      "waitExisting": "Sign in there and confirm this code. The app notices by itself.",
+      "waiting": "Waiting for your browser",
+      "expired": "The code has expired. If you already created your account, choose “I already have an account”. Otherwise start again.",
+      "connectedTitle": "Account connected",
+      "connectedText": "Next up: your first training."
+    },
     "browser": {
       "intro": "Your browser opens. Confirm the sign-in there and this app continues automatically.",
       "submit": "Sign in with browser",

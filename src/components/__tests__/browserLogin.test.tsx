@@ -62,6 +62,7 @@ function deferred<T>() {
 
 beforeEach(() => {
   localStorage.clear();
+  localStorage.setItem('ft_account_known', '1'); // ohne: welcomeAccount.test.tsx
   openUrl.mockClear();
   backend = {
     check_first_launch: () => false,

@@ -148,6 +148,13 @@ function needsKey(provider: AIProvider): provider is KeyProvider {
   return provider !== 'ollama';
 }
 
+/**
+ * Keys aus der Ersteinrichtung. Dort gibt es noch kein Konto, unter dem der
+ * Schluesselbund sie ablegen koennte; sie bleiben im Speicher und wandern bei
+ * der ersten Anmeldung in das Konto.
+ */
+const keysBeforeLogin: Partial<Record<KeyProvider, string>> = {};
+
 async function keychainGet(account: string): Promise<{ ok: true; value: string | null } | { ok: false }> {
   try {
     const value = await invoke<string | null>('secret_get', { key: account });
@@ -238,6 +245,20 @@ export function AISettingsProvider({ children, userId }: { children: ReactNode; 
       }
 
       const provider = base.provider as KeyProvider;
+      const early = keysBeforeLogin[provider];
+      if (!userId || early) {
+        const stored = !userId || await keychainWrite(secretAccount(userId, provider), early ?? '');
+        if (userId && stored) delete keysBeforeLogin[provider];
+        const loaded: AISettings = { ...base, apiKey: early ?? '' };
+        persistNonSecret(loaded);
+        if (cancelled) return;
+        setKeychainAvailable(stored);
+        if (early) setKeysByProvider(prev => ({ ...prev, [provider]: early }));
+        setSettings(loaded);
+        setDraft(loaded);
+        setKeyLoading(false);
+        return;
+      }
       // Key aus dem Schlüsselbund holen — aus dem Konto DIESES Anbieters.
       const got = await keychainGet(secretAccount(userId, provider));
       if (cancelled) return;
@@ -332,7 +353,7 @@ export function AISettingsProvider({ children, userId }: { children: ReactNode; 
    * Ollama-Nutzer soll den Schluesselbund gar nicht erst wecken.
    */
   useEffect(() => {
-    if (keyLoading) return;
+    if (keyLoading || !userId) return;
     const provider = draft.provider;
     if (!needsKey(provider)) return;
     if (draft.apiKey.trim()) return;
@@ -402,7 +423,9 @@ export function AISettingsProvider({ children, userId }: { children: ReactNode; 
     if (needsKey(next.provider)) {
       const acc = secretAccount(userId, next.provider);
       const known = keysByProvider[next.provider];
-      if (trimmed) {
+      if (!userId) {
+        keysBeforeLogin[next.provider] = trimmed;
+      } else if (trimmed) {
         wrote = await keychainWrite(acc, trimmed);
       } else if ((known ?? '').trim() || (settings.provider === next.provider && settings.apiKey.trim())) {
         wrote = await keychainWrite(acc, '');

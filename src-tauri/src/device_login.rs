@@ -77,6 +77,13 @@ fn checked_url(raw: &str, api_base: &str) -> Option<Url> {
     (web && plain && url.origin() == base.origin()).then_some(url)
 }
 
+/// `new=1`: die Website oeffnet die Registrierung statt der Anmeldung und fuehrt
+/// danach zur Bestaetigung zurueck.
+fn for_new_account(mut url: Url) -> Url {
+    url.query_pairs_mut().append_pair("new", "1");
+    url
+}
+
 pub fn os_name() -> &'static str {
     match std::env::consts::OS {
         "macos" => "mac",
@@ -189,7 +196,7 @@ fn open_browser(app: &tauri::AppHandle, url: &Url) -> bool {
 // ============ Commands ============
 
 #[tauri::command]
-pub async fn browser_login_start(app: tauri::AppHandle, locale: String) -> Result<BrowserLogin, String> {
+pub async fn browser_login_start(app: tauri::AppHandle, locale: String, new_account: Option<bool>) -> Result<BrowserLogin, String> {
     let id = flow(|f| { f.id += 1; f.pending = None; f.id });
     let (device_id, device_name) = crate::auth::this_device().await;
     // Der Schluessel gilt nur fuer diese ID. Laesst sie sich nicht speichern,
@@ -204,7 +211,10 @@ pub async fn browser_login_start(app: tauri::AppHandle, locale: String) -> Resul
         "appVersion": env!("CARGO_PKG_VERSION"),
         "locale": if locale == "de" { "de" } else { "en" },
     });
-    let (user_code, pending) = request_code(&endpoints::login_start(), get_api_base_url(), &body).await?;
+    let (user_code, mut pending) = request_code(&endpoints::login_start(), get_api_base_url(), &body).await?;
+    if new_account.unwrap_or(false) {
+        pending.url = for_new_account(pending.url);
+    }
     let url = pending.url.clone();
     let current = flow(|f| {
         if f.id != id { return false; }
@@ -313,6 +323,12 @@ mod tests {
         }
         assert!(checked_url("http://localhost:3000/de/connect", "http://localhost:3000/api").is_some());
         assert!(checked_url("http://localhost:3001/de/connect", "http://localhost:3000/api").is_none());
+    }
+
+    #[test]
+    fn neues_konto_haengt_new_an_und_behaelt_den_code() {
+        let url = for_new_account(Url::parse("https://frame-train.com/de/connect?code=BCDF-GHJK").unwrap());
+        assert_eq!(url.as_str(), "https://frame-train.com/de/connect?code=BCDF-GHJK&new=1");
     }
 
     #[tokio::test]

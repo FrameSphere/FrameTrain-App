@@ -3,6 +3,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import Dashboard from './components/Dashboard';
 import Login, { type LoginHint } from './components/Login';
+import WelcomeAccount, { CONNECTED_MS } from './components/WelcomeAccount';
 import AccessIssue from './components/AccessIssue';
 import GlobalTrainingProgress from './components/GlobalTrainingProgress';
 import LoadingScreen from './components/LoadingScreen';
@@ -24,6 +25,7 @@ import { runAutoShare } from './team/teamApi';
 import { isTeamInfo, parseSeatLoginError, seatEnded, TEAM_HEARTBEAT_MS, type SeatEndReason, type TeamInfo, type TeamStatus } from './team/team';
 import { open as openUrl } from '@tauri-apps/plugin-shell';
 import { accessIsGone, issueKind, parseLoginFailure, PAYMENT_URL, type AccessIssueKind } from './auth/loginErrors';
+import { hasSignedInBefore, rememberSignIn } from './auth/signedInBefore';
 import './App.css';
 
 interface LoginSession {
@@ -195,6 +197,12 @@ function App() {
   // frametrain://login: Browser-Anmeldung starten, sobald die Maske da ist
   const [loginLink, setLoginLink] = useState(false);
 
+  // Noch nie angemeldet: statt der Anmeldemaske der Uebergang aus der Einrichtung
+  const [accountKnown, setAccountKnown] = useState(hasSignedInBefore);
+  const [justConnected, setJustConnected] = useState(false);
+  const [useAccessKey, setUseAccessKey] = useState(false);
+  const knowAccount = () => { rememberSignIn(); setAccountKnown(true); };
+
   // KI-Clients (MCP): Werkzeug-Manifest melden und Aufrufe annehmen.
   // Ohne die Rust-Seite laeuft die App unveraendert weiter (Aufrufe abgesichert).
   useEffect(() => { void startMcpBridge(); }, []);
@@ -320,6 +328,9 @@ function App() {
 
   const enter = async (session: LoginSession) => {
     const terms = await applyAccountConsents(session.api_key, session).catch(() => null);
+    knowAccount();
+    setJustConnected(false);
+    setUseAccessKey(false);
     setCurrentUser(session.user_id);
     setUserData(toUserData(session));
     setNeedsTerms(terms);
@@ -335,11 +346,12 @@ function App() {
    * Browser-Login). Geloescht wird nur, wenn der Server den Zugang ausdruecklich
    * fuer ungueltig erklaert — nicht bei fehlendem Netz oder beendetem Abo.
    */
-  const signInStored = async (creds: Credentials) => {
+  const signInStored = async (creds: Credentials, welcome = false) => {
     let session: LoginSession;
     try {
       session = await invoke<LoginSession>('login_user', { ...creds, stored: true });
     } catch (error) {
+      knowAccount();
       const seat = parseSeatLoginError(error);
       const failure = parseLoginFailure(error);
       const kind = issueKind(failure);
@@ -369,6 +381,10 @@ function App() {
         setLoginHint({ kind: 'other', message: failure.message });
       }
       return;
+    }
+    if (welcome) {
+      setJustConnected(true);
+      await new Promise(resolve => window.setTimeout(resolve, CONNECTED_MS));
     }
     await enter(session);
   };
@@ -560,8 +576,17 @@ function App() {
                   onRetry={() => (issue.creds ? signInStored(issue.creds) : checkAuth())}
                   onOtherLogin={() => setIssue(null)}
                 />
+              ) : !accountKnown && !useAccessKey ? (
+                <WelcomeAccount
+                  connected={justConnected}
+                  onApproved={apiKey => signInStored({ apiKey, password: '' }, true)}
+                  onUseKey={() => setUseAccessKey(true)}
+                  autoStart={loginLink}
+                  onAutoStart={() => setLoginLink(false)}
+                />
               ) : (
                 <Login
+                  startWithKey={useAccessKey}
                   onLogin={handleLogin}
                   onBrowserApproved={apiKey => signInStored({ apiKey, password: '' })}
                   resume={resumeLogin}

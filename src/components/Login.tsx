@@ -27,13 +27,15 @@ interface LoginProps {
   autoStart?: boolean;
   /** Wunsch erledigt oder verworfen */
   onAutoStart?: () => void;
+  /** Aus dem Uebergang nach der Einrichtung: gleich der Zugangsschluessel */
+  startWithKey?: boolean;
 }
 
 const SEAT_PASSWORD_MIN = 8;
 
-export default function Login({ onLogin, onBrowserApproved, resume = null, notice = null, hint = null, autoStart = false, onAutoStart }: LoginProps) {
+export default function Login({ onLogin, onBrowserApproved, resume = null, notice = null, hint = null, autoStart = false, onAutoStart, startWithKey = false }: LoginProps) {
   // Business-Plaetze haben kein Website-Konto und brauchen den Zugangsschluessel
-  const [mode, setMode] = useState<'browser' | 'key'>(resume || notice ? 'key' : 'browser');
+  const [mode, setMode] = useState<'browser' | 'key'>(resume || notice || startWithKey ? 'key' : 'browser');
   const [expired, setExpired] = useState(false);
   const [apiKey, setApiKey] = useState('');
   const [password, setPassword] = useState('');
