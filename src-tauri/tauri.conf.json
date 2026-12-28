@@ -105,7 +105,7 @@
       "requireLiteralLeadingDot": true
     },
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEE4OEM4NjY4MjRGRjQ0RDcKUldUWFJQOGthSWFNcUQ3bjU3MHNhczhOcTlwVTFyRDgxUjFGYjFLaWF0djRPOHVBUHROZ1ZrQXkK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDZDQzdBMzVGMUNCNzE4NDMKUldSREdMY2NYNlBIYklyancrZUhkQi9HRzkrUUZCSDBXSnBoM29qOGh3eG1UcEU3VzFHK0JxTnkK",
       "endpoints": [
         "https://github.com/FrameSphere/FrameTrain-Releases/releases/latest/download/latest.json"
       ],
